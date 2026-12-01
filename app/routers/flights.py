@@ -8,6 +8,7 @@ from sqlmodel import Session, select
 
 from app.database import divisions as db_divisions
 from app.database import flights as db_flights
+from app.database import matches as db_matches
 from app.database import teams as db_teams
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
@@ -15,12 +16,6 @@ from app.models.composite import FlightData
 from app.models.flight import Flight, FlightCreate, FlightInfo, FlightRead
 from app.models.flight_team_link import FlightTeamLink
 from app.models.match import MatchSummary
-from app.models.query_helpers import (
-    get_divisions_in_flights,
-    get_flights,
-    get_matches_for_teams,
-    get_teams_in_flights,
-)
 from app.models.team_golfer_link import TeamGolferLink
 from app.models.user import User
 from app.tasks.matches import initialize_matches_for_flight
@@ -47,17 +42,19 @@ async def read_flight(
     *, session: Session = Depends(get_sql_db_session), flight_id: int
 ):
     # Query database for selected flight, error if not found
-    flight_data = get_flights(session=session, flight_ids=(flight_id,))
+    flight_data = db_flights.get_flights(session=session, flight_ids=(flight_id,))
     if (not flight_data) or (len(flight_data) == 0):
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Flight not found")
     flight_data = flight_data[0]
     # Add division and team data to selected flight
-    flight_data.divisions = get_divisions_in_flights(
+    flight_data.divisions = db_flights.get_divisions_in_flights(
         session=session, flight_ids=(flight_id,)
     )
-    flight_data.teams = get_teams_in_flights(session=session, flight_ids=(flight_id,))
+    flight_data.teams = db_flights.get_teams_in_flights(
+        session=session, flight_ids=(flight_id,)
+    )
     # Compile match summary data and add to selected flight
-    team_matches = get_matches_for_teams(
+    team_matches = db_matches.get_matches_for_teams(
         session=session, team_ids=[t.id for t in flight_data.teams]
     )
     flight_data.matches = [

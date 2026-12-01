@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.exceptions import HTTPException
 from sqlmodel import Session, select
 
+from app.database import flights as db_flights
+from app.database import matches as db_matches
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.composite import FlightTeamWithMatchData
@@ -20,16 +22,12 @@ from app.models.payment import (
     TournamentEntryFeePayment,
     TournamentEntryFeeType,
 )
-from app.models.query_helpers import (
-    compute_golfer_statistics_for_matches,
-    get_flight_team_golfers_for_teams,
-    get_matches_for_teams,
-)
 from app.models.team import Team, TeamRead
 from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.models.tournament import Tournament
 from app.models.tournament_team_link import TournamentTeamLink
 from app.models.user import User
+from app.utilities.golfer_statistics import compute_golfer_statistics_for_matches
 
 router = APIRouter(prefix="/teams", tags=["Teams"])
 
@@ -75,8 +73,10 @@ async def read_team(*, session: Session = Depends(get_sql_db_session), team_id: 
             detail=f"Team '{team_db.name}' is not on a flight",
         )
 
-    team_matches = get_matches_for_teams(session=session, team_ids=(team_id,))
-    team_golfers = get_flight_team_golfers_for_teams(
+    team_matches = db_matches.get_matches_for_teams(
+        session=session, team_ids=(team_id,)
+    )
+    team_golfers = db_flights.get_flight_team_golfers_for_teams(
         session=session, team_ids=(team_id,)
     )
     for golfer in team_golfers:

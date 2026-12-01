@@ -6,6 +6,7 @@ from fastapi.exceptions import HTTPException
 from sqlmodel import Session, select
 
 from app.database import divisions as db_divisions
+from app.database import rounds as db_rounds
 from app.database import tournaments as db_tournaments
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
@@ -13,13 +14,7 @@ from app.models.composite import TournamentData
 from app.models.golfer import Golfer
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
-from app.models.query_helpers import (
-    get_divisions_in_tournaments,
-    get_round_summaries,
-    get_rounds_for_tournament,
-    get_teams_in_tournaments,
-    get_tournaments,
-)
+from app.models.query_helpers import get_round_summaries
 from app.models.round import Round, RoundSummary, RoundType, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.team import Team
@@ -65,21 +60,25 @@ async def read_tournament(
     *, session: Session = Depends(get_sql_db_session), tournament_id: int
 ):
     # Query database for selected tournament, error if not found
-    tournament_data = get_tournaments(session=session, tournament_ids=(tournament_id,))
+    tournament_data = db_tournaments.get_tournaments(
+        session=session, tournament_ids=(tournament_id,)
+    )
     if (not tournament_data) or (len(tournament_data) == 0):
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND, detail="Tournament not found"
         )
     tournament_data = tournament_data[0]
     # Add division and team data to selected tournament
-    tournament_data.divisions = get_divisions_in_tournaments(
+    tournament_data.divisions = db_tournaments.get_divisions_in_tournaments(
         session=session, tournament_ids=(tournament_id,)
     )
-    tournament_data.teams = get_teams_in_tournaments(
+    tournament_data.teams = db_tournaments.get_teams_in_tournaments(
         session=session, tournament_ids=(tournament_id,)
     )
     # Compile round data and add to selected tournament teams
-    round_data = get_rounds_for_tournament(session=session, tournament_id=tournament_id)
+    round_data = db_rounds.get_rounds_for_tournament(
+        session=session, tournament_id=tournament_id
+    )
     for team in tournament_data.teams:
         team.rounds = [round for round in round_data if round.team_id == team.id]
     return tournament_data

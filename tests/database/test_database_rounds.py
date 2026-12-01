@@ -5,6 +5,9 @@ from sqlmodel import Session
 
 from app.database import rounds as db_rounds
 from app.models.round import Round, RoundType, ScoringType
+from app.models.team_golfer_link import TeamRole
+from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
+from tests.database.conftest import League
 
 
 @pytest.mark.parametrize(
@@ -35,3 +38,132 @@ def test_get_rounds_by_id(session: Session, num_rounds: int, query_ids: list[int
             assert any(round_db.id == query_id for round_db in rounds_db)
         else:
             assert all(round_db.id != query_id for round_db in rounds_db)
+
+
+def _score_differential(rating: float, slope: int, adjusted_gross: int) -> float:
+    return APLLegacyHandicapSystem().compute_score_differential(
+        rating, slope, adjusted_gross
+    )
+
+
+def test_get_hole_results_for_rounds_sorted(session: Session, league: League):
+    hole_results = db_rounds.get_hole_results_for_rounds(
+        session, round_ids=[league.away_round_id, league.home_round_id]
+    )
+
+    # Ordered by round, then hole number (holes were inserted out of order)
+    assert [(h.round_id, h.number) for h in hole_results] == [
+        (league.home_round_id, 1),
+        (league.home_round_id, 2),
+        (league.home_round_id, 3),
+        (league.away_round_id, 1),
+        (league.away_round_id, 2),
+        (league.away_round_id, 3),
+    ]
+    assert [h.par for h in hole_results[:3]] == [4, 3, 5]
+    assert [h.gross_score for h in hole_results[:3]] == [3, 3, 7]
+
+
+def test_get_hole_results_for_rounds_empty(session: Session, league: League):
+    assert db_rounds.get_hole_results_for_rounds(session, round_ids=[]) == []
+
+
+def test_get_flight_rounds(session: Session, league: League):
+    rounds = db_rounds.get_flight_rounds(session, round_ids=[league.home_round_id])
+
+    assert len(rounds) == 1
+    rnd = rounds[0]
+    assert rnd.round_id == league.home_round_id
+    assert rnd.match_id == league.match_id
+    assert rnd.team_id == league.home_team_id
+    assert rnd.team_name == "Home Team"
+    assert rnd.round_type == RoundType.FLIGHT
+    assert rnd.golfer_id == league.home_golfer_id
+    assert rnd.golfer_name == "Home Golfer"
+    assert rnd.golfer_playing_handicap == 4
+    assert rnd.course_id == league.course_id
+    assert rnd.course_name == "Test Course"
+    assert rnd.track_name == "Front"
+    assert rnd.tee_id == league.mens_tee_id
+    assert rnd.tee_name == "Blue"
+    assert rnd.tee_color == "blue"
+    assert [h.number for h in rnd.holes] == [1, 2, 3]
+    assert rnd.tee_par == 12
+    assert rnd.gross_score == 13
+    assert rnd.adjusted_gross_score == 13
+    assert rnd.net_score == 13
+    assert rnd.score_differential == _score_differential(35.5, 125, 13)
+
+
+def test_get_flight_rounds_excludes_non_match_rounds(session: Session, league: League):
+    assert (
+        db_rounds.get_flight_rounds(session, round_ids=[league.tournament_round_id])
+        == []
+    )
+
+
+def test_get_rounds_for_matches(session: Session, league: League):
+    rounds = db_rounds.get_rounds_for_matches(session, match_ids=[league.match_id])
+    assert {r.round_id for r in rounds} == {league.home_round_id, league.away_round_id}
+    assert db_rounds.get_rounds_for_matches(session, match_ids=[99999]) == []
+
+
+def test_get_tournament_rounds(session: Session, league: League):
+    rounds = db_rounds.get_tournament_rounds(
+        session,
+        tournament_id=league.tournament_id,
+        round_ids=[league.tournament_round_id],
+    )
+
+    assert len(rounds) == 1
+    rnd = rounds[0]
+    assert rnd.round_id == league.tournament_round_id
+    assert rnd.match_id is None
+    assert rnd.team_id == league.tournament_team_id
+    assert rnd.team_name == "Tee Party"
+    assert rnd.round_type == RoundType.TOURNAMENT
+    assert rnd.golfer_id == league.tournament_golfer_id
+    assert rnd.golfer_playing_handicap == 12
+    assert rnd.role == TeamRole.CAPTAIN
+    assert rnd.tee_id == league.ladies_tee_id
+    assert rnd.tee_color == "none"  # tee has no color
+    assert [h.number for h in rnd.holes] == [1, 2, 3]
+    assert rnd.gross_score == 14
+    assert rnd.score_differential == _score_differential(34.0, 118, 14)
+
+
+def test_get_tournament_rounds_filters_by_golfer(session: Session, league: League):
+    kwargs = dict(
+        tournament_id=league.tournament_id, round_ids=[league.tournament_round_id]
+    )
+    assert (
+        len(
+            db_rounds.get_tournament_rounds(
+                session, golfer_id=league.tournament_golfer_id, **kwargs
+            )
+        )
+        == 1
+    )
+    assert (
+        db_rounds.get_tournament_rounds(
+            session, golfer_id=league.home_golfer_id, **kwargs
+        )
+        == []
+    )
+
+
+def test_get_tournament_rounds_wrong_tournament(session: Session, league: League):
+    assert (
+        db_rounds.get_tournament_rounds(
+            session, tournament_id=99999, round_ids=[league.tournament_round_id]
+        )
+        == []
+    )
+
+
+def test_get_rounds_for_tournament(session: Session, league: League):
+    rounds = db_rounds.get_rounds_for_tournament(
+        session, tournament_id=league.tournament_id
+    )
+    assert [r.round_id for r in rounds] == [league.tournament_round_id]
+    assert db_rounds.get_rounds_for_tournament(session, tournament_id=99999) == []
