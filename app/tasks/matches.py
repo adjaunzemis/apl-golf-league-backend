@@ -1,9 +1,9 @@
 from loguru import logger
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from app.models.flight import Flight
-from app.models.flight_team_link import FlightTeamLink
-from app.models.match import Match
+from app.database import flights as db_flights
+from app.database import matches as db_matches
+from app.models.match import MatchCreate
 
 
 async def initialize_matches_for_flight(
@@ -14,7 +14,7 @@ async def initialize_matches_for_flight(
     dry_run: bool = False,
     force: bool = False,
 ):
-    flight_db = session.get(Flight, flight_id)
+    flight_db = db_flights.get_by_id(session, flight_id)
     if flight_db is None:
         raise ValueError(f"Unable to find flight with id={flight_id}")
 
@@ -24,9 +24,7 @@ async def initialize_matches_for_flight(
     if dry_run:
         logger.info(f"NOTE: Dry-run, won't commit changes to database!")
 
-    flight_team_links_db = session.exec(
-        select(FlightTeamLink).where(FlightTeamLink.flight_id == flight_db.id)
-    ).all()
+    flight_team_links_db = db_flights.get_team_links(session, flight_db.id)
     if (not flight_team_links_db) or (len(flight_team_links_db) == 0):
         raise ValueError(
             f"Unable to find teams in flight: {flight_db.name} ({flight_db.year})"
@@ -34,9 +32,7 @@ async def initialize_matches_for_flight(
 
     team_ids = [link.team_id for link in flight_team_links_db]
 
-    existing_matches = session.exec(
-        select(Match).where(Match.flight_id == flight_id)
-    ).all()
+    existing_matches = db_matches.get_matches_for_flight(session, flight_id)
     if not force and len(existing_matches) > 0:
         raise ValueError(
             f"Matches already exist for flight: '{flight_db.name} ({flight_db.year})' (id={flight_id})"
@@ -238,32 +234,32 @@ async def initialize_matches_for_flight(
             team_id = team_ids[team_idx]
             if matchup_matrix[week_idx][team_idx]:  # check for byes
                 opponent_team_id = team_ids[matchup_matrix[week_idx][team_idx] - 1]
-                match_db = session.exec(
-                    select(Match)
-                    .where(Match.flight_id == flight_db.id)
-                    .where(Match.week == week)
-                    .where(
-                        (
-                            (Match.home_team_id == team_id)
-                            & (Match.away_team_id == opponent_team_id)
-                        )
-                        | (Match.home_team_id == opponent_team_id)
-                        & (Match.away_team_id == team_id)
-                    )
-                ).one_or_none()
+                match_db = db_matches.find_match_between(
+                    session,
+                    flight_id=flight_db.id,
+                    week=week,
+                    team_id=team_id,
+                    opponent_team_id=opponent_team_id,
+                )
                 if not match_db:
                     logger.info(
                         f"Adding match: week={week}, home_team_id={team_id}, away_team_id={opponent_team_id}"
                     )
                     if not dry_run:
-                        match_db = Match(
-                            flight_id=flight_db.id,
-                            week=week,
-                            home_team_id=team_id,
-                            away_team_id=opponent_team_id,
+                        # Flushed matches are visible to find_match_between, so
+                        # the reverse pairing isn't added again
+                        db_matches.create_match(
+                            session,
+                            MatchCreate(
+                                flight_id=flight_db.id,
+                                week=week,
+                                home_team_id=team_id,
+                                away_team_id=opponent_team_id,
+                            ),
                         )
-                        session.add(match_db)
-                        session.commit()
+
+    if not dry_run:
+        session.commit()  # save the whole schedule at once
 
     logger.info(
         f"Completed match initialization for flight: '{flight_db.name} ({flight_db.year})'"

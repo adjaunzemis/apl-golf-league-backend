@@ -133,3 +133,22 @@ def delete_match(session: Session, match_id: int) -> Match | None:
     session.delete(match_db)
     session.flush()
     return match_db
+
+
+def get_matches_for_flight(session: Session, flight_id: int) -> list[Match]:
+    return list(session.exec(select(Match).where(Match.flight_id == flight_id)).all())
+
+
+def find_match_between(
+    session: Session, flight_id: int, week: int, team_id: int, opponent_team_id: int
+) -> Match | None:
+    """The match between two teams in a flight week, whichever team is at home."""
+    return session.exec(
+        select(Match)
+        .where(Match.flight_id == flight_id)
+        .where(Match.week == week)
+        .where(
+            ((Match.home_team_id == team_id) & (Match.away_team_id == opponent_team_id))
+            | (Match.home_team_id == opponent_team_id) & (Match.away_team_id == team_id)
+        )
+    ).one_or_none()

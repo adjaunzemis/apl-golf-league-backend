@@ -3,16 +3,17 @@ from datetime import datetime, timedelta, timezone
 from fastapi_mail import FastMail, MessageSchema, MessageType
 from loguru import logger
 from pydantic import EmailStr
-from sqlmodel import Session, select
+from sqlmodel import Session
 
+from app.database import golfers as db_golfers
 from app.database import handicaps as db_handicaps
+from app.database import officers as db_officers
+from app.database import rounds as db_rounds
 from app.dependencies import get_email_config
-from app.models.golfer import Golfer
+from app.models.golfer import GolferUpdate
 from app.models.handicap import HandicapIndexData
-from app.models.hole_result import HoleResult
-from app.models.officer import Officer
-from app.models.round import Round
-from app.models.round_golfer_link import RoundGolferLink
+from app.models.hole_result import HoleResultUpdate
+from app.models.round import RoundUpdate
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 
@@ -154,16 +155,14 @@ async def update_golfer_handicaps(
     logger.info(f"Minimum date for rounds in handicap consideration: {min_date}")
 
     if golfer_id is not None:
-        golfer_db = session.exec(
-            select(Golfer).where(Golfer.id == golfer_id)
-        ).one_or_none()
+        golfer_db = db_golfers.get_by_id(session, golfer_id)
         if golfer_db is None:
             raise ValueError(
                 f"Unable to find golfer with id= {golfer_id} for handicap update"
             )
         golfers_db = [golfer_db]
     else:
-        golfers_db = session.exec(select(Golfer).order_by(Golfer.id)).all()
+        golfers_db = sorted(db_golfers.get_all(session), key=lambda g: g.id)
 
     updates_info: list[dict] = []
     for golfer_db in golfers_db:
@@ -222,10 +221,15 @@ async def update_golfer_handicaps(
                     "reasons": ", ".join(update_reasons),
                 }
             )
-            golfer_db.handicap_index = new_handicap_index
-            golfer_db.handicap_index_updated = datetime.now(timezone.utc)
             if not dry_run:
-                session.add(golfer_db)
+                db_golfers.update_golfer(
+                    session,
+                    golfer_db.id,
+                    GolferUpdate(
+                        handicap_index=new_handicap_index,
+                        handicap_index_updated=datetime.now(timezone.utc),
+                    ),
+                )
 
     if not dry_run:
         logger.info("Committing handicap updates to database...")
@@ -234,11 +238,9 @@ async def update_golfer_handicaps(
     logger.info(f"Completed handicap update!")
 
     # TODO: Get active year handicappers
-    handicappers = session.exec(
-        select(Officer)
-        .where(Officer.year == new_end_date.year)
-        .where(Officer.role == "Handicapper")
-    ).all()
+    handicappers = db_officers.get_officers_with_role(
+        session, year=new_end_date.year, role="Handicapper"
+    )
 
     if len(handicappers) > 0:
         logger.info(
@@ -290,18 +292,13 @@ def recalculate_hole_results(
     """
     print(f"Recalculating hole results for {year} season")
     ahs = APLHandicapSystem()
-    round_data = session.exec(
-        select(Round, RoundGolferLink, Golfer)
-        .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
-        .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
-        .where(Round.date_played >= datetime(year, 1, 1))
-    ).all()
+    round_data = db_rounds.get_rounds_with_golfer_links_since(
+        session, datetime(year, 1, 1)
+    )
     print(f"Analyzing {len(round_data)} rounds")
     round_error_counter = 0
     for round_db, round_golfer_link_db, golfer_db in round_data:
-        hole_results_db = session.exec(
-            select(HoleResult).where(HoleResult.round_id == round_db.id)
-        ).all()
+        hole_results_db = db_rounds.get_hole_result_records(session, round_db.id)
         error_found_in_round = False
         for hole_result_db in hole_results_db:
             hole_db = hole_result_db.hole
@@ -330,17 +327,22 @@ def recalculate_hole_results(
                 print(
                     f"Hole #{hole_db.number}: Par={hole_db.par}, SI={hole_db.stroke_index}, HS={handicap_strokes}, Gross={hole_result_db.gross_score}, Old AG={hole_result_db.adjusted_gross_score}, New AG={adj_gross_score}"
                 )
-                hole_result_db.handicap_strokes = handicap_strokes
-                hole_result_db.adjusted_gross_score = adj_gross_score
-                hole_result_db.net_score = net_score
                 if not dry_run:
-                    session.add(hole_result_db)
-                    session.commit()
-                    session.refresh(hole_result_db)
-            if error_found_in_round:
-                round_db.date_updated = datetime.now(timezone.utc)
-                if not dry_run:
-                    session.add(round_db)
-                    session.commit()
-                    session.refresh(round_db)
+                    db_rounds.update_hole_result(
+                        session,
+                        hole_result_db.id,
+                        HoleResultUpdate(
+                            handicap_strokes=handicap_strokes,
+                            adjusted_gross_score=adj_gross_score,
+                            net_score=net_score,
+                        ),
+                    )
+            if error_found_in_round and not dry_run:
+                db_rounds.update_round(
+                    session,
+                    round_db.id,
+                    RoundUpdate(date_updated=datetime.now(timezone.utc)),
+                )
+    if not dry_run:
+        session.commit()  # save all corrections at once
     print(f"Corrected errors in {round_error_counter} rounds")

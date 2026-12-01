@@ -721,3 +721,11 @@ def move_team_link(
     session.add(new_link)
     session.flush()
     return new_link
+
+
+def get_team_links(session: Session, flight_id: int) -> list[FlightTeamLink]:
+    return list(
+        session.exec(
+            select(FlightTeamLink).where(FlightTeamLink.flight_id == flight_id)
+        ).all()
+    )

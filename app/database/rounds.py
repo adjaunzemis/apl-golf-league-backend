@@ -665,3 +665,23 @@ def set_round_golfer_playing_handicap(
     session.add(link)
     session.flush()
     return link
+
+
+def get_rounds_with_golfer_links_since(
+    session: Session, min_date: datetime
+) -> list[tuple[Round, RoundGolferLink, Golfer]]:
+    return list(
+        session.exec(
+            select(Round, RoundGolferLink, Golfer)
+            .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
+            .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
+            .where(Round.date_played >= min_date)
+        ).all()
+    )
+
+
+def get_hole_result_records(session: Session, round_id: int) -> list[HoleResult]:
+    """Hole result rows for a round (see get_hole_results_for_rounds for data)."""
+    return list(
+        session.exec(select(HoleResult).where(HoleResult.round_id == round_id)).all()
+    )

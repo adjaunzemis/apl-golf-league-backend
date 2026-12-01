@@ -18,7 +18,6 @@ from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink
 from app.models.tournament import Tournament
 from app.models.tournament_division_link import TournamentDivisionLink
-from app.tasks.handicaps import get_handicap_index_data
 
 
 @dataclass
@@ -355,7 +354,7 @@ def get_golfers(
             phone=golfer.phone,
             affiliation=golfer.affiliation,
             member_since=get_golfer_year_joined(session=session, golfer_id=golfer.id),
-            handicap_index_data=get_handicap_index_data(
+            handicap_index_data=_get_handicap_index_data(
                 session=session,
                 golfer_id=golfer.id,
                 min_date=min_date,
@@ -483,3 +482,11 @@ def get_golfer_team_data(
         ]
     )
     return golfer_team_data
+
+
+def _get_handicap_index_data(**kwargs):
+    # Imported here to avoid an import cycle (app.tasks.handicaps uses this
+    # module). A repository shouldn't depend on a task; see #302.
+    from app.tasks.handicaps import get_handicap_index_data
+
+    return get_handicap_index_data(**kwargs)
