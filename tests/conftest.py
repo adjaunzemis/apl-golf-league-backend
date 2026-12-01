@@ -1,6 +1,8 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import Engine, event, text
 from sqlmodel import Session, SQLModel, create_engine
 from sqlmodel.pool import StaticPool
 
@@ -9,9 +11,72 @@ from app.dependencies import get_current_user, get_sql_db_session
 from app.models.user import User
 from tests.league_fixture import league  # noqa: F401 (shared fixture)
 
+# Set TEST_DATABASE_URL (e.g. postgresql+psycopg://user:password@localhost/test)
+# to run the tests against PostgreSQL, as CI does. Without it, each test gets a
+# fresh in-memory SQLite database. See #324.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+
+# Generated ids start here, above the fixed ids tests insert themselves
+# (base_records uses 1, 2, ...), so the two never collide on PostgreSQL
+FIRST_GENERATED_ID = 1000
+
+
+@pytest.fixture(scope="session")
+def postgres_engine():
+    """A PostgreSQL schema built once per test run, when TEST_DATABASE_URL is set."""
+    if not TEST_DATABASE_URL:
+        yield None
+        return
+    engine = create_engine(TEST_DATABASE_URL)
+    SQLModel.metadata.drop_all(engine)
+    SQLModel.metadata.create_all(engine)
+    restart_sequences(engine, FIRST_GENERATED_ID)
+    yield engine
+    SQLModel.metadata.drop_all(engine)
+    engine.dispose()
+
+
+def restart_sequences(engine: Engine, start: int) -> None:
+    with engine.begin() as connection:
+        sequences = connection.execute(
+            text(
+                "SELECT sequence_schema, sequence_name "
+                "FROM information_schema.sequences"
+            )
+        ).all()
+        for schema, name in sequences:
+            connection.execute(
+                text(f'ALTER SEQUENCE "{schema}"."{name}" RESTART WITH {start}')
+            )
+
 
 @pytest.fixture(name="session")
-def session_fixture():
+def session_fixture(postgres_engine):
+    if postgres_engine is not None:
+        yield from postgres_session(postgres_engine)
+    else:
+        yield from sqlite_session()
+
+
+def postgres_session(engine: Engine):
+    """Runs each test inside a transaction that is rolled back afterwards.
+
+    The session works in a savepoint, so session.commit() and
+    session.rollback() behave as usual inside the test: a commit check
+    (commit, roll back, check the data is still there) still works.
+    """
+    connection = engine.connect()
+    transaction = connection.begin()
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    try:
+        yield session
+    finally:
+        session.close()
+        transaction.rollback()
+        connection.close()
+
+
+def sqlite_session():
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
