@@ -293,7 +293,7 @@ def recalculate_hole_results(
     print(f"Recalculating hole results for {year} season")
     ahs = APLHandicapSystem()
     round_data = db_rounds.get_rounds_with_golfer_links_since(
-        session, datetime(year, 1, 1)
+        session, datetime(year, 1, 1, tzinfo=timezone.utc)
     )
     print(f"Analyzing {len(round_data)} rounds")
     round_error_counter = 0
