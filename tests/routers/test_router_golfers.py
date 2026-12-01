@@ -83,7 +83,7 @@ def test_create_golfer_incomplete(client_unauthorized: TestClient):
         ("Test Golfer", "BAD_AFFILIATION"),
     ],
 )
-def test_create_golfer_invalid(
+def test_create_golfer_invalid_types(
     client_unauthorized: TestClient, name: str, affiliation: GolferAffiliation
 ):
     response = client_unauthorized.post(
