@@ -29,7 +29,7 @@ def test_upsert_division_creates(session: Session):
     assert result.gender == TeeGender.LADIES
 
 
-def test_upsert_division_updates(session: Session):
+def test_upsert_division_updates(base_records: Session, session: Session):
     division = Division(name="Middle", gender=TeeGender.MENS, primary_tee_id=1)
     session.add(division)
     session.commit()

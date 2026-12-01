@@ -12,6 +12,8 @@ from app.models.tournament import (
     TournamentFreeAgentCreate,
 )
 
+pytestmark = pytest.mark.usefixtures("base_records")
+
 
 @pytest.fixture()
 def session_with_flight_free_agents(session: Session):

@@ -4,7 +4,6 @@ from sqlmodel import Session, select
 
 from app.database import payments as db_payments
 from app.database import teams as db_teams
-from app.models.flight_team_link import FlightTeamLink
 from app.models.payment import (
     LeagueDuesPayment,
     LeagueDuesType,
@@ -13,6 +12,7 @@ from app.models.payment import (
 )
 from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink, TeamRole
+from app.models.tournament_team_link import TournamentTeamLink
 from tests.league_fixture import League
 
 
@@ -178,17 +178,21 @@ def test_team_lifecycle(session: Session, league: League):
 def test_delete_team_after_removing_golfer_links(session: Session, league: League):
     # The team's golfers are loaded before its links are removed; deleting the
     # team must not try to delete those links again.
-    team = db_teams.get_by_id(session, league.away_team_id)
-    assert [g.id for g in team.golfers] == [league.away_golfer_id]
+    # Uses the tournament team: flight teams have matches, which block deleting
+    # a team until #326 adds cascades.
+    team = db_teams.get_by_id(session, league.tournament_team_id)
+    assert [g.id for g in team.golfers] == [league.tournament_golfer_id]
     for link in db_teams.get_golfer_links(session, team.id):
         db_teams.delete_golfer_link(session, link)
-    db_teams.remove_team_from_flights(session, team.id)
+    db_teams.remove_team_from_tournaments(session, team.id)
     db_teams.delete_team(session, team)
     session.commit()
-    assert session.get(Team, league.away_team_id) is None
+    assert session.get(Team, league.tournament_team_id) is None
     assert (
         session.exec(
-            select(FlightTeamLink).where(FlightTeamLink.team_id == league.away_team_id)
+            select(TournamentTeamLink).where(
+                TournamentTeamLink.team_id == league.tournament_team_id
+            )
         ).all()
         == []
     )

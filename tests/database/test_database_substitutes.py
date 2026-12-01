@@ -4,6 +4,8 @@ from sqlmodel import Session
 from app.database import substitutes as db_substitutes
 from app.models.substitute import Substitute, SubstituteCreate
 
+pytestmark = pytest.mark.usefixtures("base_records")
+
 
 @pytest.fixture()
 def session_with_substitutes(session: Session):

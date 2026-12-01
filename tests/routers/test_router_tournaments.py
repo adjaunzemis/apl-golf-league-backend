@@ -1,3 +1,4 @@
+import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
@@ -6,6 +7,7 @@ from app.models.division import Division
 from app.models.tournament_division_link import TournamentDivisionLink
 
 
+@pytest.mark.usefixtures("base_records")
 def test_update_tournament_divisions_sync(client_admin: TestClient, session: Session):
     # 1. Create a tournament with two divisions
     tournament_data = {

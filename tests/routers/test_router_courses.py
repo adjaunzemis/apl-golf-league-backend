@@ -244,6 +244,7 @@ def test_delete_course(session: Session, client_admin: TestClient):
     assert course_db is None
 
 
+@pytest.mark.usefixtures("base_records")
 def test_read_tee(session: Session, client_unauthorized: TestClient):
     tee = Tee(
         name="Test Tee 1",

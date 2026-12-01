@@ -245,6 +245,7 @@ def test_create_match_invalid(
     assert expected_detail in response.json()["detail"]
 
 
+@pytest.mark.usefixtures("base_records")
 def test_update_match(session: Session, client_admin: TestClient):
     match = Match(flight_id=1, week=1, home_team_id=1, away_team_id=2)
     session.add(match)
@@ -265,6 +266,7 @@ def test_update_match(session: Session, client_admin: TestClient):
     assert data["id"] == match.id
 
 
+@pytest.mark.usefixtures("base_records")
 def test_delete_match(session: Session, client_admin: TestClient):
     match = Match(flight_id=1, week=1, home_team_id=1, away_team_id=2)
     session.add(match)
@@ -277,6 +279,7 @@ def test_delete_match(session: Session, client_admin: TestClient):
     assert match_db is None
 
 
+@pytest.mark.usefixtures("base_records")
 def test_delete_match_unauthorized(session: Session, client_unauthorized: TestClient):
     match = Match(flight_id=1, week=1, home_team_id=1, away_team_id=2)
     session.add(match)

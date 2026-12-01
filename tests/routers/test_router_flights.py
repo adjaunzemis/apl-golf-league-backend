@@ -13,6 +13,7 @@ from app.models.flight_team_link import FlightTeamLink
 from app.models.team import Team
 
 
+@pytest.mark.usefixtures("base_records")
 @pytest.mark.parametrize(
     "name, year, course_id, divisions, secretary, signup_start_date, signup_stop_date, start_date, weeks",
     [
@@ -322,6 +323,7 @@ def test_read_flight(session: Session, client_unauthorized: TestClient):
     assert len(data["teams"]) == 1
 
 
+@pytest.mark.usefixtures("base_records")
 def test_delete_flight(session: Session, client_admin: TestClient):
     flight = Flight(
         name="Test Flight 1",
@@ -343,6 +345,7 @@ def test_delete_flight(session: Session, client_admin: TestClient):
     assert flight_db is None
 
 
+@pytest.mark.usefixtures("base_records")
 def test_delete_flight_unauthorized(session: Session, client_unauthorized: TestClient):
     flight = Flight(
         name="Test Flight 1",
@@ -361,6 +364,7 @@ def test_delete_flight_unauthorized(session: Session, client_unauthorized: TestC
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
+@pytest.mark.usefixtures("base_records")
 def test_update_flight_divisions_sync(client_admin: TestClient, session: Session):
     # 1. Create a flight with two divisions
     flight_data = {
