@@ -1,5 +1,3 @@
-from typing import Optional
-
 from sqlmodel import Field
 
 from app.models.base import APLGLBaseModel
@@ -7,17 +5,17 @@ from app.models.base import APLGLBaseModel
 
 class UserBase(APLGLBaseModel):
     username: str
-    email: Optional[str] = None
-    name: Optional[str] = None
-    disabled: Optional[bool] = None
-    is_admin: Optional[bool] = None
-    edit_flights: Optional[bool] = False
-    edit_tournaments: Optional[bool] = False
-    edit_payments: Optional[bool] = False
+    email: str | None = None
+    name: str | None = None
+    disabled: bool | None = None
+    is_admin: bool | None = None
+    edit_flights: bool | None = False
+    edit_tournaments: bool | None = False
+    edit_payments: bool | None = False
 
 
 class User(UserBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     hashed_password: str = None
 
 
@@ -26,15 +24,15 @@ class UserCreate(UserBase):
 
 
 class UserUpdate(APLGLBaseModel):
-    username: Optional[str] = None
-    hashed_password: Optional[str] = None
-    email: Optional[int] = None
-    name: Optional[str] = None
-    disabled: Optional[bool] = None
-    is_admin: Optional[bool] = None
-    edit_flights: Optional[bool] = None
-    edit_tournaments: Optional[bool] = None
-    edit_payments: Optional[bool] = None
+    username: str | None = None
+    hashed_password: str | None = None
+    email: int | None = None
+    name: str | None = None
+    disabled: bool | None = None
+    is_admin: bool | None = None
+    edit_flights: bool | None = None
+    edit_tournaments: bool | None = None
+    edit_payments: bool | None = None
 
 
 class UserRead(UserBase):

@@ -1,5 +1,3 @@
-from typing import List
-
 from fastapi import APIRouter, Body, Depends, Path, status
 from fastapi.exceptions import HTTPException
 from sqlmodel import Session
@@ -13,7 +11,7 @@ from app.tasks.seasons import compile_season_statistics
 router = APIRouter(prefix="/seasons", tags=["Seasons"])
 
 
-@router.get("/", response_model=List[Season])
+@router.get("/", response_model=list[Season])
 def get_seasons(
     *,
     session: Session = Depends(get_sql_db_session),

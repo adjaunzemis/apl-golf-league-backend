@@ -20,25 +20,25 @@ class DivisionBase(APLGLBaseModel):
 
 
 class Division(DivisionBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    flight: Optional["Flight"] = Relationship(
+    id: int | None = Field(default=None, primary_key=True)
+    flight: Optional["Flight"] = Relationship(  # noqa: UP045
         link_model=FlightDivisionLink, sa_relationship_kwargs={"viewonly": True}
     )
-    tournament: Optional["Tournament"] = Relationship(
+    tournament: Optional["Tournament"] = Relationship(  # noqa: UP045
         link_model=TournamentDivisionLink, sa_relationship_kwargs={"viewonly": True}
     )
 
 
 class DivisionCreate(DivisionBase):
-    id: Optional[int] = None
+    id: int | None = None
     pass
 
 
 class DivisionUpdate(APLGLBaseModel):
-    name: Optional[str] = None
-    gender: Optional[TeeGender] = None
-    primary_tee_id: Optional[int] = None
-    secondary_tee_id: Optional[int] = None
+    name: str | None = None
+    gender: TeeGender | None = None
+    primary_tee_id: int | None = None
+    secondary_tee_id: int | None = None
 
 
 class DivisionRead(DivisionBase):

@@ -1,5 +1,3 @@
-from typing import List
-
 from fastapi import APIRouter, Depends, Query
 from fastapi.exceptions import HTTPException
 from sqlmodel import Session
@@ -12,7 +10,7 @@ from app.models.user import User
 router = APIRouter(prefix="/officers", tags=["Officers"])
 
 
-@router.get("/", response_model=List[OfficerRead])
+@router.get("/", response_model=list[OfficerRead])
 def read_officers(
     *,
     session: Session = Depends(get_sql_db_session),

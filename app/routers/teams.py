@@ -1,7 +1,6 @@
 import copy
 import re
 from http import HTTPStatus
-from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.exceptions import HTTPException
@@ -37,13 +36,13 @@ class TeamGolferSignupData(APLGLBaseModel):
 
 
 class TeamSignupData(APLGLBaseModel):
-    flight_id: Optional[int] = None
-    tournament_id: Optional[int] = None
+    flight_id: int | None = None
+    tournament_id: int | None = None
     name: str
-    golfer_data: List[TeamGolferSignupData]
+    golfer_data: list[TeamGolferSignupData]
 
 
-@router.get("/", response_model=List[TeamRead])
+@router.get("/", response_model=list[TeamRead])
 def read_teams(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -196,7 +195,7 @@ def validate_team_signup_data(
     *,
     session: Session,
     team_data: TeamSignupData,
-    exclude_team_id: Optional[int] = None,
+    exclude_team_id: int | None = None,
 ) -> None:
     """Raises exception if given team signup data is not valid for creation/update."""
     # Check if flight/tournament selection is valid

@@ -1,5 +1,3 @@
-from typing import Optional
-
 from sqlalchemy import Column
 from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field
@@ -32,12 +30,12 @@ class OfficerBase(APLGLBaseModel):
         )
     )
     role: str
-    email: Optional[str]
-    phone: Optional[str]
+    email: str | None
+    phone: str | None
 
 
 class Officer(OfficerBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
 
 
 class OfficerCreate(OfficerBase):
@@ -45,12 +43,12 @@ class OfficerCreate(OfficerBase):
 
 
 class OfficerUpdate(APLGLBaseModel):
-    name: Optional[str] = None
-    year: Optional[int] = None
-    committee: Optional[Committee] = None
-    role: Optional[str] = None
-    email: Optional[str] = None
-    phone: Optional[str] = None
+    name: str | None = None
+    year: int | None = None
+    committee: Committee | None = None
+    role: str | None = None
+    email: str | None = None
+    phone: str | None = None
 
 
 class OfficerRead(OfficerBase):

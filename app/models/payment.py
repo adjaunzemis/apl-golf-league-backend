@@ -1,5 +1,3 @@
-from typing import Optional
-
 from sqlalchemy import Column
 from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field
@@ -54,7 +52,7 @@ class LeagueDuesBase(APLGLBaseModel):
 
 
 class LeagueDues(LeagueDuesBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
 
 
 class LeagueDuesCreate(LeagueDuesBase):
@@ -62,9 +60,9 @@ class LeagueDuesCreate(LeagueDuesBase):
 
 
 class LeagueDuesUpdate(APLGLBaseModel):
-    year: Optional[int] = None
-    type: Optional[LeagueDuesType] = None
-    amount: Optional[float] = None
+    year: int | None = None
+    type: LeagueDuesType | None = None
+    amount: float | None = None
 
 
 class LeagueDuesRead(LeagueDuesBase):
@@ -76,10 +74,10 @@ class LeagueDuesPaymentBase(APLGLBaseModel):
     year: int
     type: LeagueDuesType
     amount_due: float
-    amount_paid: Optional[float] = 0
-    is_paid: Optional[bool] = False
-    linked_payment_id: Optional[int] = None
-    method: Optional[PaymentMethod] = Field(
+    amount_paid: float | None = 0
+    is_paid: bool | None = False
+    linked_payment_id: int | None = None
+    method: PaymentMethod | None = Field(
         sa_column=Column(
             SAEnum(
                 PaymentMethod,
@@ -90,11 +88,11 @@ class LeagueDuesPaymentBase(APLGLBaseModel):
             nullable=True,
         )
     )
-    comment: Optional[str] = None
+    comment: str | None = None
 
 
 class LeagueDuesPayment(LeagueDuesPaymentBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
 
 
 class LeagueDuesPaymentCreate(LeagueDuesPaymentBase):
@@ -102,15 +100,15 @@ class LeagueDuesPaymentCreate(LeagueDuesPaymentBase):
 
 
 class LeagueDuesPaymentUpdate(APLGLBaseModel):
-    golfer_id: Optional[int] = None
-    year: Optional[int] = None
-    type: Optional[LeagueDuesType] = None
-    amount_due: Optional[float] = None
-    amount_paid: Optional[float] = None
-    is_paid: Optional[bool] = None
-    linked_payment_id: Optional[int] = None
-    method: Optional[PaymentMethod] = None
-    comment: Optional[str] = None
+    golfer_id: int | None = None
+    year: int | None = None
+    type: LeagueDuesType | None = None
+    amount_due: float | None = None
+    amount_paid: float | None = None
+    is_paid: bool | None = None
+    linked_payment_id: int | None = None
+    method: PaymentMethod | None = None
+    comment: str | None = None
 
 
 class LeagueDuesPaymentRead(LeagueDuesPaymentBase):
@@ -133,10 +131,10 @@ class TournamentEntryFeePaymentBase(APLGLBaseModel):
         )
     )
     amount_due: float
-    amount_paid: Optional[float] = 0
-    is_paid: Optional[bool] = False
-    linked_payment_id: Optional[int] = None
-    method: Optional[PaymentMethod] = Field(
+    amount_paid: float | None = 0
+    is_paid: bool | None = False
+    linked_payment_id: int | None = None
+    method: PaymentMethod | None = Field(
         sa_column=Column(
             SAEnum(
                 PaymentMethod,
@@ -147,11 +145,11 @@ class TournamentEntryFeePaymentBase(APLGLBaseModel):
             nullable=True,
         )
     )
-    comment: Optional[str] = None
+    comment: str | None = None
 
 
 class TournamentEntryFeePayment(TournamentEntryFeePaymentBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
 
 
 class TournamentEntryFeePaymentCreate(TournamentEntryFeePaymentBase):
@@ -159,16 +157,16 @@ class TournamentEntryFeePaymentCreate(TournamentEntryFeePaymentBase):
 
 
 class TournamentEntryFeePaymentUpdate(TournamentEntryFeePaymentBase):
-    golfer_id: Optional[int] = None
-    year: Optional[int] = None
-    tournament_id: Optional[int] = None
-    type: Optional[TournamentEntryFeeType] = None
-    amount_due: Optional[float] = None
-    amount_paid: Optional[float] = None
-    is_paid: Optional[bool] = None
-    linked_payment_id: Optional[int] = None
-    method: Optional[PaymentMethod] = None
-    comment: Optional[str] = None
+    golfer_id: int | None = None
+    year: int | None = None
+    tournament_id: int | None = None
+    type: TournamentEntryFeeType | None = None
+    amount_due: float | None = None
+    amount_paid: float | None = None
+    is_paid: bool | None = None
+    linked_payment_id: int | None = None
+    method: PaymentMethod | None = None
+    comment: str | None = None
 
 
 class TournamentEntryFeePaymentRead(TournamentEntryFeePaymentBase):

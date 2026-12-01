@@ -1,5 +1,3 @@
-from typing import List, Optional
-
 from sqlmodel import Field, Relationship
 
 from app.models.base import APLGLBaseModel
@@ -10,14 +8,14 @@ from app.models.track import Track, TrackReadWithTees
 class CourseBase(APLGLBaseModel):
     name: str
     year: int
-    address: Optional[str]
-    phone: Optional[str]
-    website: Optional[str]
+    address: str | None
+    phone: str | None
+    website: str | None
 
 
 class Course(CourseBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    tracks: List[Track] = Relationship(back_populates="course")
+    id: int | None = Field(default=None, primary_key=True)
+    tracks: list[Track] = Relationship(back_populates="course")
 
 
 class CourseCreate(CourseBase):
@@ -25,11 +23,11 @@ class CourseCreate(CourseBase):
 
 
 class CourseUpdate(APLGLBaseModel):
-    name: Optional[str] = None
-    year: Optional[int] = None
-    address: Optional[str] = None
-    phone: Optional[str] = None
-    website: Optional[str] = None
+    name: str | None = None
+    year: int | None = None
+    address: str | None = None
+    phone: str | None = None
+    website: str | None = None
 
 
 class CourseRead(CourseBase):
@@ -37,41 +35,41 @@ class CourseRead(CourseBase):
 
 
 class CourseReadWithTracks(CourseRead):
-    tracks: List[TrackReadWithTees] = None
+    tracks: list[TrackReadWithTees] = None
 
 
 # Input schemas for creating or updating a course with its tracks, tees and holes
 
 
 class HoleData(APLGLBaseModel):
-    id: Optional[int] = None
+    id: int | None = None
     number: int
     par: int
-    yardage: Optional[int] = None
+    yardage: int | None = None
     stroke_index: int
 
 
 class TeeData(APLGLBaseModel):
-    id: Optional[int] = None
+    id: int | None = None
     name: str
     gender: TeeGender
     rating: float
     slope: int
-    color: Optional[str] = None
-    holes: List[HoleData] = []
+    color: str | None = None
+    holes: list[HoleData] = []
 
 
 class TrackData(APLGLBaseModel):
-    id: Optional[int] = None
+    id: int | None = None
     name: str
-    tees: List[TeeData] = []
+    tees: list[TeeData] = []
 
 
 class CourseData(APLGLBaseModel):
-    id: Optional[int] = None
+    id: int | None = None
     name: str
     year: int
-    address: Optional[str] = None
-    phone: Optional[str] = None
-    website: Optional[str] = None
-    tracks: List[TrackData] = []
+    address: str | None = None
+    phone: str | None = None
+    website: str | None = None
+    tracks: list[TrackData] = []

@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from typing import List
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.exceptions import HTTPException
@@ -38,7 +37,7 @@ from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 router = APIRouter(prefix="/rounds", tags=["Rounds"])
 
 
-@router.get("/", response_model=List[RoundResults])
+@router.get("/", response_model=list[RoundResults])
 def read_rounds(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -120,7 +119,7 @@ def delete_round(
     return {"ok": True}
 
 
-@router.get("/hole_results/", response_model=List[HoleResultRead])
+@router.get("/hole_results/", response_model=list[HoleResultRead])
 def read_hole_results(
     *,
     session: Session = Depends(get_sql_db_session),

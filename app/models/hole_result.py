@@ -19,8 +19,8 @@ class HoleResultBase(APLGLBaseModel):
 
 
 class HoleResult(HoleResultBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    round: Optional["Round"] = Relationship(back_populates="hole_results")
+    id: int | None = Field(default=None, primary_key=True)
+    round: Optional["Round"] = Relationship(back_populates="hole_results")  # noqa: UP045
     hole: Hole = Relationship()
 
 
@@ -29,12 +29,12 @@ class HoleResultCreate(HoleResultBase):
 
 
 class HoleResultUpdate(APLGLBaseModel):
-    round_id: Optional[int] = None
-    hole_id: Optional[int] = None
-    handicap_strokes: Optional[int] = None
-    gross_score: Optional[int] = None
-    adjusted_gross_score: Optional[int] = None
-    net_score: Optional[int] = None
+    round_id: int | None = None
+    hole_id: int | None = None
+    handicap_strokes: int | None = None
+    gross_score: int | None = None
+    adjusted_gross_score: int | None = None
+    net_score: int | None = None
 
 
 class HoleResultRead(HoleResultBase):
@@ -42,7 +42,7 @@ class HoleResultRead(HoleResultBase):
 
 
 class HoleResultReadWithHole(HoleResultRead):
-    hole: Optional[HoleRead] = None
+    hole: HoleRead | None = None
 
 
 # TODO: Remove this custom data class, consolidate with HoleResultRead*

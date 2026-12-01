@@ -11,14 +11,14 @@ if TYPE_CHECKING:  # only for type checkers; avoids import cycles at runtime
 class HoleBase(APLGLBaseModel):
     number: int
     par: int
-    yardage: Optional[int] = None
+    yardage: int | None = None
     stroke_index: int
-    tee_id: Optional[int] = Field(default=None, foreign_key="tee.id")
+    tee_id: int | None = Field(default=None, foreign_key="tee.id")
 
 
 class Hole(HoleBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    tee: Optional["Tee"] = Relationship(back_populates="holes")
+    id: int | None = Field(default=None, primary_key=True)
+    tee: Optional["Tee"] = Relationship(back_populates="holes")  # noqa: UP045
 
 
 class HoleCreate(HoleBase):
@@ -26,11 +26,11 @@ class HoleCreate(HoleBase):
 
 
 class HoleUpdate(APLGLBaseModel):
-    number: Optional[int] = None
-    par: Optional[int] = None
-    yardage: Optional[int] = None
-    stroke_index: Optional[int] = None
-    tee_id: Optional[int] = None
+    number: int | None = None
+    par: int | None = None
+    yardage: int | None = None
+    stroke_index: int | None = None
+    tee_id: int | None = None
 
 
 class HoleRead(HoleBase):

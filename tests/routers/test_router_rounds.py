@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from typing import Union
 
 import pytest
 from fastapi import status
@@ -302,7 +301,7 @@ def test_submit_round_error(
     round_type: RoundType,
     scoring_type: ScoringType,
     expected_status: int,
-    expected_detail: Union[list[str], None],
+    expected_detail: list[str] | None,
 ):
     """Tests error responses from submitting round data."""
     # Initialize database contents

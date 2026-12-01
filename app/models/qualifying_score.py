@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Optional
 
 from sqlalchemy import Column
 from sqlalchemy import Enum as SAEnum
@@ -31,21 +30,21 @@ class QualifyingScoreBase(APLGLBaseModel):
     )
     score_differential: float
     date_updated: datetime
-    date_played: Optional[datetime] = None
-    course_name: Optional[str] = None
-    track_name: Optional[str] = None
-    tee_name: Optional[str] = None
-    tee_gender: Optional[TeeGender] = None
-    tee_par: Optional[int] = None
-    tee_rating: Optional[float] = None
-    tee_slope: Optional[float] = None
-    gross_score: Optional[int] = None
-    adjusted_gross_score: Optional[int] = None
-    comment: Optional[str] = None
+    date_played: datetime | None = None
+    course_name: str | None = None
+    track_name: str | None = None
+    tee_name: str | None = None
+    tee_gender: TeeGender | None = None
+    tee_par: int | None = None
+    tee_rating: float | None = None
+    tee_slope: float | None = None
+    gross_score: int | None = None
+    adjusted_gross_score: int | None = None
+    comment: str | None = None
 
 
 class QualifyingScore(QualifyingScoreBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     golfer: Golfer = Relationship()
 
 
@@ -54,22 +53,22 @@ class QualifyingScoreCreate(QualifyingScoreBase):
 
 
 class QualifyingScoreUpdate(APLGLBaseModel):
-    golfer_id: Optional[int] = None
-    year: Optional[int] = None
-    type: Optional[QualifyingScoreType] = None
-    score_differential: Optional[float] = None
-    date_updated: Optional[datetime] = None
-    date_played: Optional[datetime] = None
-    course_name: Optional[str] = None
-    track_name: Optional[str] = None
-    tee_name: Optional[str] = None
-    tee_gender: Optional[TeeGender] = None
-    tee_par: Optional[int] = None
-    tee_rating: Optional[float] = None
-    tee_slope: Optional[float] = None
-    gross_score: Optional[int] = None
-    adjusted_gross_score: Optional[int] = None
-    comment: Optional[str] = None
+    golfer_id: int | None = None
+    year: int | None = None
+    type: QualifyingScoreType | None = None
+    score_differential: float | None = None
+    date_updated: datetime | None = None
+    date_played: datetime | None = None
+    course_name: str | None = None
+    track_name: str | None = None
+    tee_name: str | None = None
+    tee_gender: TeeGender | None = None
+    tee_par: int | None = None
+    tee_rating: float | None = None
+    tee_slope: float | None = None
+    gross_score: int | None = None
+    adjusted_gross_score: int | None = None
+    comment: str | None = None
 
 
 class QualifyingScoreRead(QualifyingScoreBase):

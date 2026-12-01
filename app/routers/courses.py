@@ -1,5 +1,4 @@
 from http import HTTPStatus
-from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.exceptions import HTTPException
@@ -20,7 +19,7 @@ from app.models.user import User
 router = APIRouter(prefix="/courses", tags=["Courses"])
 
 
-@router.get("/", response_model=List[CourseRead])
+@router.get("/", response_model=list[CourseRead])
 def read_courses(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -30,7 +29,7 @@ def read_courses(
 
     # Exclude inactive courses
     if not include_inactive:
-        courses_filtered: List[Course] = []
+        courses_filtered: list[Course] = []
         course_names = set([course.name for course in courses])
         for course_name in course_names:
             course_matches = list(filter(lambda c: c.name == course_name, courses))
@@ -138,7 +137,7 @@ def validate_course_data(
     *,
     session: Session,
     course_data: CourseData,
-    exclude_course_id: Optional[int] = None,
+    exclude_course_id: int | None = None,
 ) -> None:
     """Raises exception if given course data is not valid for creation/update."""
     # Check if course name and year are valid
