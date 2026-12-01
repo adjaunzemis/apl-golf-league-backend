@@ -103,17 +103,17 @@ class TournamentData(APLGLBaseModel):
     id: int
     year: int
     name: str
-    date: str = None
-    course_id: int = None
-    course: str = None
-    logo_url: str = None
-    secretary: str = None
-    secretary_email: str = None
-    secretary_phone: str = None
-    signup_start_date: str = None
-    signup_stop_date: str = None
-    members_entry_fee: float = None
-    non_members_entry_fee: float = None
+    date: str | None = None
+    course_id: int | None = None
+    course: str | None = None
+    logo_url: str | None = None
+    secretary: str | None = None
+    secretary_email: str | None = None
+    secretary_phone: str | None = None
+    signup_start_date: str | None = None
+    signup_stop_date: str | None = None
+    members_entry_fee: float | None = None
+    non_members_entry_fee: float | None = None
     locked: bool = False
     divisions: list[DivisionData] = Field(default_factory=list)
     teams: list[TournamentTeamData] = Field(default_factory=list)

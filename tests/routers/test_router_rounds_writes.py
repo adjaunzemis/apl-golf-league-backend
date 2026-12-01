@@ -5,12 +5,14 @@ from datetime import datetime, timezone
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.models.hole_result import HoleResult
+from app.models.match import Match
+from app.models.match_round_link import MatchRoundLink
 from app.models.round import Round, RoundType, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
+from app.models.tournament_round_link import TournamentRoundLink
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from tests.league_fixture import League
 
@@ -114,17 +116,20 @@ def test_delete_round(league: League, session: Session, client_admin: TestClient
     assert session.get(Round, bare_round.id) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IntegrityError,
-    reason=(
-        "Pre-existing bug: deleting a round with hole results fails, because "
-        "SQLAlchemy sets the hole results' round_id to NULL (NOT NULL column)."
-    ),
-)
-def test_delete_round_with_hole_results(league: League, client_admin: TestClient):
-    response = client_admin.delete(f"/rounds/{league.tournament_round_id}")
+def test_delete_round_with_hole_results(
+    league: League, session: Session, client_admin: TestClient
+):
+    round_id = league.home_round_id  # has hole results, a golfer and a match
+    response = client_admin.delete(f"/rounds/{round_id}")
     assert response.status_code == status.HTTP_200_OK
+
+    session.rollback()  # committed changes survive a rollback
+    assert session.get(Round, round_id) is None
+    for model in (HoleResult, RoundGolferLink, MatchRoundLink, TournamentRoundLink):
+        assert session.exec(select(model).where(model.round_id == round_id)).all() == []
+    # The match itself and the other rounds are untouched
+    assert session.get(Match, league.match_id) is not None
+    assert session.get(Round, league.away_round_id) is not None
 
 
 def test_delete_round_not_found(client_admin: TestClient):

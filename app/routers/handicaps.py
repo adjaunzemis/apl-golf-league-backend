@@ -107,6 +107,7 @@ async def read_qualifying_scores(
     )
     return [
         QualifyingScoreInfo(
+            id=qualifying_score_db.id,
             golfer_id=qualifying_score_db.golfer_id,
             golfer_name=golfer_db.name,
             year=qualifying_score_db.year,

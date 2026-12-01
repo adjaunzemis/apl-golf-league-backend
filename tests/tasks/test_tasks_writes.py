@@ -154,7 +154,7 @@ def test_initialize_matches_errors(session: Session, flight_with_teams: Flight):
 
 NAIVE_DATETIME = (
     "Pre-existing bug since sqlmodel 0.0.50 (#241): the task queries rounds with "
-    "naive datetimes, which SQLModel rejects."
+    "naive datetimes, which SQLModel rejects. Tracked in #318."
 )
 
 

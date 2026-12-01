@@ -61,13 +61,6 @@ def test_read_matches_for_away_team(league: League, client_unauthorized):
     assert [m["match_id"] for m in data["matches"]] == [league.match_id]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Pre-existing bug: the team filter uses Python `or` between two SQL "
-        "expressions, so it only filters on away_team_id and misses home matches."
-    ),
-)
 def test_read_matches_for_home_team(league: League, client_unauthorized):
     data = client_unauthorized.get(
         "/matches/", params={"team_id": league.home_team_id}
@@ -168,7 +161,8 @@ def post_rounds(client: TestClient, payload: dict):
     raises=StatementError,
     reason=(
         "Pre-existing bug since sqlmodel 0.0.50 (#241): the new round's "
-        "date_updated is a naive datetime.today(), which SQLModel rejects."
+        "date_updated is a naive datetime.today(), which SQLModel rejects. "
+        "Tracked in #318."
     ),
 )
 def test_post_match_rounds(league, open_match, session, client_flight_editor):
@@ -239,13 +233,6 @@ def test_post_match_rounds_missing_records(
     assert response.json()["detail"] == detail
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Pre-existing bug: a missing team raises HTTPException with "
-        "status_code=HTTPStatus (the enum class) instead of HTTPStatus.NOT_FOUND."
-    ),
-)
 def test_post_match_rounds_team_not_found(league, open_match, session, client_admin):
     response = post_rounds(
         client_admin, match_rounds_payload(session, league, open_match, team_id=99999)

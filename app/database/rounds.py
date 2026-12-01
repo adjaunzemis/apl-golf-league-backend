@@ -590,9 +590,16 @@ def update_round(session: Session, round_id: int, round: RoundUpdate) -> Round |
 
 
 def delete_round(session: Session, round_id: int) -> Round | None:
+    """Deletes a round with its hole results and golfer/match/tournament links."""
     round_db = get_round(session, round_id)
     if round_db is None:
         return None
+    for model in (HoleResult, RoundGolferLink, MatchRoundLink, TournamentRoundLink):
+        for row in session.exec(select(model).where(model.round_id == round_id)).all():
+            session.delete(row)
+    session.flush()
+    # Reload relationships so the links deleted above aren't deleted again
+    session.expire(round_db)
     session.delete(round_db)
     session.flush()
     return round_db

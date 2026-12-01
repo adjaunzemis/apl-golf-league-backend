@@ -410,16 +410,6 @@ def nested_course(session: Session) -> Course:
     return course
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AttributeError,
-    reason=(
-        "Pre-existing bug: creating a course with nested tracks/tees/holes fails "
-        "because Course.model_validate copies the nested TrackData objects into "
-        "the ORM relationship ('TrackData' object has no attribute "
-        "'_sa_instance_state')."
-    ),
-)
 def test_create_course_with_tracks_tees_and_holes(
     session: Session, client_admin: TestClient
 ):

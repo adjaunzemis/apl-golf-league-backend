@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 from sqlmodel import Session
 
 from app.models.golfer import Golfer, GolferAffiliation
@@ -56,14 +55,6 @@ def test_read_qualifying_scores_none_for_year(
     assert response.json() == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValidationError,
-    reason=(
-        "Pre-existing bug: GET /handicaps/?year= builds QualifyingScoreInfo "
-        "without its required `id`, so it fails whenever a score exists."
-    ),
-)
 def test_read_qualifying_scores(existing_score, client_unauthorized: TestClient):
     response = client_unauthorized.get("/handicaps/", params={"year": 2024})
     assert response.status_code == status.HTTP_200_OK

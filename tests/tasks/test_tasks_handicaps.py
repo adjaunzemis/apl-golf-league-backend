@@ -87,7 +87,7 @@ def test_pending_rounds_topped_up_from_full_active_record(
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "Open question on #301 PR 4: when the active record has fewer than "
+        "Open question, tracked in #316: when the active record has fewer than "
         "`limit` rounds, `active_record[:-k]` drops k active rounds that should "
         "be kept. Expected pending record is [30, 20, 5]; actual is [30, 20]."
     ),

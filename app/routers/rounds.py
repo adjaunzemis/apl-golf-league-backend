@@ -117,7 +117,6 @@ async def delete_round(
     if not round_db:
         raise HTTPException(status_code=404, detail="Round not found")
     session.commit()
-    # TODO: Delete related resources (match-round-links, round-golfer-links, hole results, etc.)
     return {"ok": True}
 
 
@@ -304,7 +303,7 @@ async def submit_round(
 
     return RoundSubmissionResponse(
         round_id=round_db.id,
-        golfer_id=round_db.id,
+        golfer_id=golfer_db.id,
         tee_id=round_db.tee_id,
         round_type=round_db.type,
         scoring_type=round_db.scoring_type,

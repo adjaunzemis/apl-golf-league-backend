@@ -244,7 +244,7 @@ async def post_match_rounds(
         team_db = db_teams.get_by_id(session, round_input.team_id)
         if not team_db:
             raise HTTPException(
-                status_code=HTTPStatus,
+                status_code=HTTPStatus.NOT_FOUND,
                 detail=f"Team (id={round_input.team_id}) not found",
             )
 
