@@ -88,9 +88,9 @@ def get_handicap_index_data(
             use_legacy_handicapping=use_legacy_handicapping,
         )
         pending_record = [r.score_differential for r in pending_rounds]
-        if len(pending_record) < limit:
-            pending_record = pending_record + active_record[: -len(pending_rounds)]
         if len(pending_record) > 0:
+            # Top up with the most recent active rounds, up to `limit` rounds
+            pending_record = (pending_record + active_record)[:limit]
             pending_index = handicap_system.compute_handicap_index(
                 record=pending_record
             )

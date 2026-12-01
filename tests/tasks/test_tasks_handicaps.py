@@ -3,8 +3,8 @@
 The tasks/handicaps.py version is the single implementation. Its behavior:
 - the active record covers [min_date, max_date]
 - the pending record starts the day after max_date
-- pending rounds are topped up with active rounds (`active_record[:-k]` for
-  k pending rounds)
+- when there are pending rounds, they are topped up with the most recent
+  active rounds, up to `limit` rounds in total (#316)
 
 Score differentials in these tests are chosen so the resulting index shows
 which rounds were used: APLHandicapSystem gives 4.8 for [.., 5.0, ..] records
@@ -84,17 +84,10 @@ def test_pending_rounds_topped_up_from_full_active_record(
     assert data.pending_handicap_index == index([5.0, 20.0, 30.0]) == 4.8
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Open question, tracked in #316: when the active record has fewer than "
-        "`limit` rounds, `active_record[:-k]` drops k active rounds that should "
-        "be kept. Expected pending record is [30, 20, 5]; actual is [30, 20]."
-    ),
-)
 def test_pending_rounds_topped_up_from_partial_active_record(
     session: Session, record: ScoringRecord
 ):
+    # Fewer active rounds than `limit`: all of them are kept (#316)
     record.add_round(days_ago(60), 20.0)
     record.add_round(days_ago(90), 5.0)
     record.add_round(days_ago(10), 30.0)  # pending
@@ -102,6 +95,20 @@ def test_pending_rounds_topped_up_from_partial_active_record(
     data = handicap_data(session, record, max_date=days_ago(30), limit=5)
 
     assert data.pending_handicap_index == index([30.0, 20.0, 5.0]) == 4.8
+
+
+def test_pending_rounds_topped_up_to_limit(session: Session, record: ScoringRecord):
+    # Two pending rounds and two active rounds with limit 3: the oldest active
+    # round (the 5.0) is left out
+    record.add_round(days_ago(60), 20.0)
+    record.add_round(days_ago(90), 5.0)
+    record.add_round(days_ago(10), 30.0)  # pending
+    record.add_round(days_ago(5), 25.0)  # pending
+
+    data = handicap_data(session, record, max_date=days_ago(30), limit=3)
+
+    assert data.pending_handicap_index == index([25.0, 30.0, 20.0])
+    assert data.pending_handicap_index != index([25.0, 30.0, 20.0, 5.0])
 
 
 def test_no_pending_window_when_max_date_is_today(
