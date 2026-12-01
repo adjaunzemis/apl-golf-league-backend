@@ -10,10 +10,10 @@ import hmac
 import json
 from datetime import datetime, timedelta, timezone
 
+import jwt
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from jose import jwt
 from sqlmodel import Session, select
 
 from app.config import get_settings
@@ -29,7 +29,7 @@ TEST_SETTINGS = {
     "APL_GOLF_LEAGUE_API_DATABASE_PORT_INTERNAL": "5432",
     "APL_GOLF_LEAGUE_API_DATABASE_NAME": "test",
     "APL_GOLF_LEAGUE_API_DATABASE_SCHEMA": "public",
-    "APL_GOLF_LEAGUE_API_ACCESS_TOKEN_SECRET_KEY": "test-secret-key",
+    "APL_GOLF_LEAGUE_API_ACCESS_TOKEN_SECRET_KEY": "test-secret-key-at-least-32-bytes",
     "APL_GOLF_LEAGUE_API_ACCESS_TOKEN_ALGORITHM": "HS256",
     "APL_GOLF_LEAGUE_API_ACCESS_TOKEN_EXPIRE_MINUTES": "30",
     "MAIL_USERNAME": "test",

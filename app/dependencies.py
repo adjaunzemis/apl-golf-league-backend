@@ -1,10 +1,10 @@
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from fastapi_mail import ConnectionConfig
-from jose import JWTError, jwt
 from passlib.context import CryptContext
 from pydantic import DirectoryPath, EmailStr
 from sqlmodel import Session
@@ -106,7 +106,7 @@ async def get_current_user(
         username: str = payload.get("sub")
         if username is None:
             raise credentials_exception
-    except JWTError:
+    except jwt.InvalidTokenError:
         raise credentials_exception
     user = get_user(session=session, username=username)
     if user is None:
