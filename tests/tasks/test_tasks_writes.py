@@ -2,16 +2,20 @@
 
 import asyncio
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 from sqlmodel import Session, select
 
+from app import dependencies
 from app.models.flight import Flight
 from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer
 from app.models.hole_result import HoleResult
 from app.models.match import Match
+from app.models.officer import Committee, Officer
 from app.models.team import Team
+from app.tasks import handicaps as tasks_handicaps
 from app.tasks.handicaps import recalculate_hole_results, update_golfer_handicaps
 from app.tasks.matches import initialize_matches_for_flight
 from app.tasks.seasons import compile_season_statistics
@@ -67,6 +71,84 @@ def test_update_golfer_handicaps_single_golfer(session: Session, record: Scoring
     assert len(update(session, golfer_id=record.golfer.id)) == 1
     with pytest.raises(ValueError, match="Unable to find golfer with id= 99999"):
         update(session, golfer_id=99999)
+
+
+class FakeMail:
+    """Stands in for FastMail and records the messages sent."""
+
+    sent: list = []
+
+    def __init__(self, config):
+        pass
+
+    async def send_message(self, message, template_name=None):
+        FakeMail.sent.append((message, template_name))
+
+
+@pytest.fixture()
+def mail(monkeypatch: pytest.MonkeyPatch) -> list:
+    FakeMail.sent = []
+    monkeypatch.setattr(tasks_handicaps, "FastMail", FakeMail)
+    monkeypatch.setattr(tasks_handicaps, "get_email_config", lambda: None)
+    return FakeMail.sent
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=TypeError,
+    reason="EmailStr() is not callable since pydantic v2 (issue to be filed)",
+)
+def test_update_golfer_handicaps_emails_handicappers(
+    session: Session, record: ScoringRecord, mail: list
+):
+    session.add(
+        Officer(
+            name="Handicapper",
+            year=days_ago(10).year,
+            committee=Committee.LEAGUE,
+            role="Handicapper",
+            email="handicapper@example.com",
+        )
+    )
+    session.commit()
+
+    updates = update(session)
+
+    [(message, template_name)] = mail
+    assert template_name == "handicap_update_report.html"
+    assert message.recipients[0].email == "handicapper@example.com"
+    assert message.template_body["updates"] == updates
+
+
+def test_update_golfer_handicaps_no_handicapper_no_email(
+    session: Session, record: ScoringRecord, mail: list
+):
+    update(session)
+    assert mail == []
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=TypeError,
+    reason="EmailStr() is not callable since pydantic v2 (issue to be filed)",
+)
+def test_get_email_config(monkeypatch: pytest.MonkeyPatch):
+    settings = SimpleNamespace(
+        mail_username="user",
+        mail_password="password",
+        mail_from_address="league@example.com",
+        mail_from_name="APL Golf League",
+        mail_server="localhost",
+        mail_port=25,
+    )
+    monkeypatch.setattr(dependencies, "get_settings", lambda: settings)
+    dependencies.get_email_config.cache_clear()
+    try:
+        config = dependencies.get_email_config()
+    finally:
+        dependencies.get_email_config.cache_clear()
+
+    assert config.MAIL_FROM == "league@example.com"
 
 
 # --- Match scheduling ----------------------------------------------------------
