@@ -2,7 +2,7 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event, text
+from sqlalchemy import Engine, event, func, select, text
 from sqlmodel import Session, SQLModel, create_engine
 from sqlmodel.pool import StaticPool
 
@@ -16,10 +16,6 @@ from tests.league_fixture import league  # noqa: F401 (shared fixture)
 # fresh in-memory SQLite database. See #324.
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
-# Generated ids start here, above the fixed ids tests insert themselves
-# (base_records uses 1, 2, ...), so the two never collide on PostgreSQL
-FIRST_GENERATED_ID = 1000
-
 
 @pytest.fixture(scope="session")
 def postgres_engine():
@@ -30,24 +26,9 @@ def postgres_engine():
     engine = create_engine(TEST_DATABASE_URL)
     SQLModel.metadata.drop_all(engine)
     SQLModel.metadata.create_all(engine)
-    restart_sequences(engine, FIRST_GENERATED_ID)
     yield engine
     SQLModel.metadata.drop_all(engine)
     engine.dispose()
-
-
-def restart_sequences(engine: Engine, start: int) -> None:
-    with engine.begin() as connection:
-        sequences = connection.execute(
-            text(
-                "SELECT sequence_schema, sequence_name "
-                "FROM information_schema.sequences"
-            )
-        ).all()
-        for schema, name in sequences:
-            connection.execute(
-                text(f'ALTER SEQUENCE "{schema}"."{name}" RESTART WITH {start}')
-            )
 
 
 @pytest.fixture(name="session")
@@ -64,16 +45,49 @@ def postgres_session(engine: Engine):
     The session works in a savepoint, so session.commit() and
     session.rollback() behave as usual inside the test: a commit check
     (commit, roll back, check the data is still there) still works.
+
+    Generated ids follow SQLite's rule, MAX(id) + 1, so they match between
+    the two databases: many tests refer to rows by the id SQLite gives them
+    (1, 2, ...), and some insert fixed ids themselves.
     """
     connection = engine.connect()
     transaction = connection.begin()
+    # Sequences aren't rolled back with the transaction: restart them
+    connection.execute(
+        text("SELECT setval(c.oid, 1, false) FROM pg_class c WHERE c.relkind = 'S'")
+    )
     session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    event.listen(session, "after_flush", keep_sequences_ahead)
     try:
         yield session
     finally:
         session.close()
         transaction.rollback()
         connection.close()
+
+
+def keep_sequences_ahead(session: Session, _flush_context) -> None:
+    """After a flush, move each touched table's id sequence past MAX(id)."""
+    tables = {
+        obj.__table__
+        for obj in session.new
+        if getattr(obj.__table__, "autoincrement_column", None) is not None
+    }
+    connection = session.connection()
+    preparer = connection.dialect.identifier_preparer
+    for table in tables:
+        id_column = table.autoincrement_column
+        connection.execute(
+            select(
+                func.setval(
+                    func.pg_get_serial_sequence(
+                        preparer.format_table(table), id_column.name
+                    ),
+                    select(func.coalesce(func.max(id_column), 0) + 1).scalar_subquery(),
+                    False,
+                )
+            )
+        )
 
 
 def sqlite_session():
