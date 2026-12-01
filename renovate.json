@@ -25,6 +25,25 @@
   ],
   "packageRules": [
     {
+      "description": "Core libraries are pinned so each update gets its own PR, never the weekly lock file refresh (#329)",
+      "matchDatasources": [
+        "pypi"
+      ],
+      "matchPackageNames": [
+        "fastapi",
+        "pydantic",
+        "sqlalchemy",
+        "sqlmodel"
+      ],
+      "rangeStrategy": "pin",
+      "addLabels": [
+        "core"
+      ],
+      "prBodyNotes": [
+        "⚠️ **Core library update.** Read the release notes above for behavior changes (for example, sqlmodel 0.0.50 started rejecting naive datetimes, #318), and deploy to staging before merging."
+      ]
+    },
+    {
       "matchDatasources": [
         "pypi"
       ],
