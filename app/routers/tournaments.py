@@ -14,7 +14,6 @@ from app.models.composite import TournamentData
 from app.models.golfer import Golfer
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
-from app.models.query_helpers import get_round_summaries
 from app.models.round import Round, RoundSummary, RoundType, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.team import Team
@@ -270,7 +269,7 @@ async def post_tournament_rounds(
                 session.add(hole_result_db)
             session.commit()
 
-    return get_round_summaries(
+    return db_rounds.get_round_summaries(
         session=session, round_ids=round_ids
     )  # TODO: clean up implementation of response
 

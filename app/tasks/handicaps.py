@@ -1,242 +1,20 @@
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
 
 from fastapi_mail import FastMail, MessageSchema, MessageType
 from loguru import logger
 from pydantic import EmailStr
-from sqlmodel import Session, desc, select
+from sqlmodel import Session, select
 
+from app.database import handicaps as db_handicaps
 from app.dependencies import get_email_config
-from app.models.base import APLGLBaseModel
-from app.models.course import Course
 from app.models.golfer import Golfer
-from app.models.hole import Hole
-from app.models.hole_result import HoleResult, HoleResultData
+from app.models.handicap import HandicapIndexData
+from app.models.hole_result import HoleResult
 from app.models.officer import Officer
-from app.models.qualifying_score import QualifyingScore
-from app.models.round import Round, RoundSummary, RoundType, ScoringType
+from app.models.round import Round
 from app.models.round_golfer_link import RoundGolferLink
-from app.models.tee import Tee
-from app.models.track import Track
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
-
-
-class HandicapIndexData(APLGLBaseModel):
-    active_date: str
-    active_handicap_index: float = None
-    active_rounds: Optional[List[RoundSummary]] = None
-    pending_handicap_index: Optional[float] = None
-    pending_rounds: Optional[List[RoundSummary]] = None
-
-
-def get_hole_results_for_rounds(
-    session: Session, round_ids: List[int]
-) -> List[HoleResultData]:
-    """
-    Retrieves hole result data for the given rounds.
-
-    Parameters
-    ----------
-    session : Session
-        database session
-    round_ids : list of integers
-        round identifiers
-
-    Returns
-    -------
-    hole_result_data : list of HoleResultData
-        hole results for the given rounds
-
-    """
-    # TODO: Simplify using HoleResultRead* classes
-    hole_query_data = session.exec(
-        select(HoleResult, Hole).join(Hole).where(HoleResult.round_id.in_(round_ids))
-    )
-    return [
-        HoleResultData(
-            hole_result_id=hole_result.id,
-            round_id=hole_result.round_id,
-            hole_id=hole_result.hole_id,
-            number=hole.number,
-            par=hole.par,
-            yardage=hole.yardage,
-            stroke_index=hole.stroke_index,
-            handicap_strokes=hole_result.handicap_strokes,
-            gross_score=hole_result.gross_score,
-            adjusted_gross_score=hole_result.adjusted_gross_score,
-            net_score=hole_result.net_score,
-        )
-        for hole_result, hole in hole_query_data
-    ]
-
-
-def get_round_summaries(
-    session: Session, round_ids: List[int], use_legacy_handicapping: bool = False
-) -> List[RoundSummary]:
-    """ """
-    if use_legacy_handicapping:
-        handicap_system = APLLegacyHandicapSystem()
-    else:
-        handicap_system = APLHandicapSystem()
-
-    round_query_data = session.exec(
-        select(Round, RoundGolferLink, Golfer, Course, Track, Tee)
-        .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
-        .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
-        .join(Tee)
-        .join(Track)
-        .join(Course)
-        .where(Round.id.in_(round_ids))
-    ).all()
-    round_summaries = [
-        RoundSummary(
-            round_id=round.id,
-            date_played=round.date_played,
-            round_type=round.type,
-            golfer_name=golfer.name,
-            golfer_playing_handicap=round_golfer_link.playing_handicap,
-            course_name=course.name,
-            track_name=track.name,
-            tee_name=tee.name,
-            tee_gender=tee.gender,
-            tee_par=tee.par,
-            tee_rating=tee.rating,
-            tee_slope=tee.slope,
-            tee_color=tee.color if tee.color else "none",
-        )
-        for round, round_golfer_link, golfer, course, track, tee in round_query_data
-    ]
-
-    # Query hole data for selected rounds
-    hole_result_data = get_hole_results_for_rounds(session=session, round_ids=round_ids)
-
-    # Add hole data to round data and return
-    for r in round_summaries:
-        round_holes = [h for h in hole_result_data if h.round_id == r.round_id]
-        r.tee_par = sum([h.par for h in round_holes])
-        r.gross_score = sum([h.gross_score for h in round_holes])
-        r.adjusted_gross_score = sum([h.adjusted_gross_score for h in round_holes])
-        r.net_score = sum([h.net_score for h in round_holes])
-        r.score_differential = handicap_system.compute_score_differential(
-            r.tee_rating, r.tee_slope, r.adjusted_gross_score
-        )
-    return round_summaries
-
-
-def get_rounds_in_scoring_record(
-    session: Session,
-    golfer_id: int,
-    min_date: datetime,
-    max_date: datetime,
-    limit: int | None = 20,
-    use_legacy_handicapping: bool = False,
-) -> List[RoundSummary]:
-    """
-    Extracts round data for rounds in golfer's scoring record.
-
-    Scoring record is used for calculating handicap index and includes the
-    golfer's most recent rounds as of the given date.
-
-    Parameters
-    ----------
-    session : Session
-        database session
-    golfer_id : int
-        golfer identifier in database
-    min_date: date
-        earliest date allowed for rounds in this scoring record
-    max_date : date
-        latest date allowed for rounds in this scoring record
-    limit : int, optional
-        maximum rounds allowed in scoring record
-        Default: 20
-    use_legacy_handicapping : boolean, optional
-        if true, uses APL legacy handicapping system
-        Default: False
-
-    Returns
-    -------
-    rounds : list of RoundSummary
-        round results for rounds in golfer's scoring record
-
-    """
-    round_ids = session.exec(
-        select(Round.id)
-        .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
-        .where(RoundGolferLink.golfer_id == golfer_id)
-        .where(Round.scoring_type == ScoringType.INDIVIDUAL)
-        .where(Round.date_played >= min_date)
-        .where(Round.date_played <= max_date)
-        .order_by(desc(Round.date_played))
-        .limit(limit)
-    ).all()
-    round_summaries = get_round_summaries(
-        session=session,
-        round_ids=round_ids,
-        use_legacy_handicapping=use_legacy_handicapping,
-    )
-    if len(round_summaries) < 2:  # include qualifying scores
-        qualifying_scores_db = session.exec(
-            select(QualifyingScore)
-            .where(QualifyingScore.golfer_id == golfer_id)
-            .where(QualifyingScore.year >= min_date.year)
-        ).all()
-        for qualifying_score_db in qualifying_scores_db:
-            round_summaries.append(
-                RoundSummary(
-                    round_type=RoundType.QUALIFYING,
-                    date_played=qualifying_score_db.date_played,
-                    date_updated=qualifying_score_db.date_updated,
-                    course_name=f"Qualifying Score: {qualifying_score_db.course_name if qualifying_score_db.course_name is not None else qualifying_score_db.type}",
-                    track_name=(
-                        qualifying_score_db.track_name
-                        if qualifying_score_db.track_name is not None
-                        else None
-                    ),
-                    tee_name=(
-                        qualifying_score_db.tee_name
-                        if qualifying_score_db.tee_name is not None
-                        else None
-                    ),
-                    tee_gender=(
-                        qualifying_score_db.tee_gender
-                        if qualifying_score_db.tee_gender is not None
-                        else None
-                    ),
-                    tee_par=(
-                        qualifying_score_db.tee_par
-                        if qualifying_score_db.tee_par is not None
-                        else None
-                    ),
-                    tee_rating=(
-                        qualifying_score_db.tee_rating
-                        if qualifying_score_db.tee_rating is not None
-                        else None
-                    ),
-                    tee_slope=(
-                        qualifying_score_db.tee_slope
-                        if qualifying_score_db.tee_slope is not None
-                        else None
-                    ),
-                    gross_score=(
-                        qualifying_score_db.gross_score
-                        if qualifying_score_db.gross_score is not None
-                        else None
-                    ),
-                    adjusted_gross_score=(
-                        qualifying_score_db.adjusted_gross_score
-                        if qualifying_score_db.adjusted_gross_score is not None
-                        else None
-                    ),
-                    score_differential=qualifying_score_db.score_differential,
-                )
-            )
-    return sorted(
-        round_summaries,
-        key=lambda round_summary: round_summary.date_played,
-        reverse=True,
-    )
 
 
 def get_handicap_index_data(
@@ -284,7 +62,7 @@ def get_handicap_index_data(
         handicap_system = APLHandicapSystem()
     # Process active scoring record (between min_date and max_date)
     active_index = None
-    active_rounds = get_rounds_in_scoring_record(
+    active_rounds = db_handicaps.get_rounds_in_scoring_record(
         session=session,
         golfer_id=golfer_id,
         min_date=min_date,
@@ -300,11 +78,11 @@ def get_handicap_index_data(
     pending_index = None
     pending_date_start = max_date + timedelta(days=1)
     if datetime.today().date() > pending_date_start.date():
-        pending_rounds = get_rounds_in_scoring_record(
+        pending_rounds = db_handicaps.get_rounds_in_scoring_record(
             session=session,
             golfer_id=golfer_id,
             min_date=pending_date_start,
-            max_date=datetime.today() + timedelta(days=1),
+            max_date=datetime.now(timezone.utc) + timedelta(days=1),
             limit=limit,
             use_legacy_handicapping=use_legacy_handicapping,
         )
@@ -323,8 +101,6 @@ def get_handicap_index_data(
         .isoformat(),
         active_handicap_index=active_index,
         pending_handicap_index=pending_index,
-        active_rounds=None,
-        pending_rounds=None,
     )
     if include_rounds:
         data.active_rounds = active_rounds

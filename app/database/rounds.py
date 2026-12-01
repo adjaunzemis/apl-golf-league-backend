@@ -6,7 +6,7 @@ from app.models.golfer import Golfer
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult, HoleResultData
 from app.models.match_round_link import MatchRoundLink
-from app.models.round import Round, RoundResults
+from app.models.round import Round, RoundResults, RoundSummary
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink
@@ -14,6 +14,7 @@ from app.models.tee import Tee
 from app.models.tournament_round_link import TournamentRoundLink
 from app.models.tournament_team_link import TournamentTeamLink
 from app.models.track import Track
+from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from app.utilities.handicap_system import HandicapSystem
 
@@ -404,3 +405,56 @@ def get_rounds_for_tournament(
     return get_tournament_rounds(
         session=session, tournament_id=tournament_id, round_ids=round_ids
     )
+
+
+def get_round_summaries(
+    session: Session, round_ids: list[int], use_legacy_handicapping: bool = False
+) -> list[RoundSummary]:
+    """ """
+    if use_legacy_handicapping:
+        handicap_system = APLLegacyHandicapSystem()
+    else:
+        handicap_system = APLHandicapSystem()
+
+    round_query_data = session.exec(
+        select(Round, RoundGolferLink, Golfer, Course, Track, Tee)
+        .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
+        .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
+        .join(Tee)
+        .join(Track)
+        .join(Course)
+        .where(Round.id.in_(round_ids))
+    ).all()
+    round_summaries = [
+        RoundSummary(
+            round_id=round.id,
+            date_played=round.date_played,
+            round_type=round.type,
+            golfer_name=golfer.name,
+            golfer_playing_handicap=round_golfer_link.playing_handicap,
+            course_name=course.name,
+            track_name=track.name,
+            tee_name=tee.name,
+            tee_gender=tee.gender,
+            tee_par=tee.par,
+            tee_rating=tee.rating,
+            tee_slope=tee.slope,
+            tee_color=tee.color if tee.color else "none",
+        )
+        for round, round_golfer_link, golfer, course, track, tee in round_query_data
+    ]
+
+    # Query hole data for selected rounds
+    hole_result_data = get_hole_results_for_rounds(session=session, round_ids=round_ids)
+
+    # Add hole data to round data and return
+    for r in round_summaries:
+        round_holes = [h for h in hole_result_data if h.round_id == r.round_id]
+        r.tee_par = sum([h.par for h in round_holes])
+        r.gross_score = sum([h.gross_score for h in round_holes])
+        r.adjusted_gross_score = sum([h.adjusted_gross_score for h in round_holes])
+        r.net_score = sum([h.net_score for h in round_holes])
+        r.score_differential = handicap_system.compute_score_differential(
+            r.tee_rating, r.tee_slope, r.adjusted_gross_score
+        )
+    return round_summaries

@@ -1,11 +1,14 @@
-from sqlmodel import Session, select
+from datetime import datetime
 
+from sqlmodel import Session, desc, select
+
+from app.database import rounds as db_rounds
 from app.models.course import Course
 from app.models.golfer import Golfer
 from app.models.handicap import HandicapIndex, ScoringRecordRound
 from app.models.hole_result import HoleResult
 from app.models.qualifying_score import QualifyingScore
-from app.models.round import Round, RoundType, ScoringType
+from app.models.round import Round, RoundSummary, RoundType, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.tee import Tee
 from app.models.track import Track
@@ -171,3 +174,118 @@ def get_scoring_record_rounds_for_golfer(
         return scoring_record_limit[-10:]
 
     return scoring_record_year
+
+
+def get_rounds_in_scoring_record(
+    session: Session,
+    golfer_id: int,
+    min_date: datetime,
+    max_date: datetime,
+    limit: int | None = 20,
+    use_legacy_handicapping: bool = False,
+) -> list[RoundSummary]:
+    """
+    Extracts round data for rounds in golfer's scoring record.
+
+    Scoring record is used for calculating handicap index and includes the
+    golfer's most recent rounds as of the given date.
+
+    Parameters
+    ----------
+    session : Session
+        database session
+    golfer_id : int
+        golfer identifier in database
+    min_date: date
+        earliest date allowed for rounds in this scoring record
+    max_date : date
+        latest date allowed for rounds in this scoring record
+    limit : int, optional
+        maximum rounds allowed in scoring record
+        Default: 20
+    use_legacy_handicapping : boolean, optional
+        if true, uses APL legacy handicapping system
+        Default: False
+
+    Returns
+    -------
+    rounds : list of RoundSummary
+        round results for rounds in golfer's scoring record
+
+    """
+    round_ids = session.exec(
+        select(Round.id)
+        .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
+        .where(RoundGolferLink.golfer_id == golfer_id)
+        .where(Round.scoring_type == ScoringType.INDIVIDUAL)
+        .where(Round.date_played >= min_date)
+        .where(Round.date_played <= max_date)
+        .order_by(desc(Round.date_played))
+        .limit(limit)
+    ).all()
+    round_summaries = db_rounds.get_round_summaries(
+        session=session,
+        round_ids=round_ids,
+        use_legacy_handicapping=use_legacy_handicapping,
+    )
+    if len(round_summaries) < 2:  # include qualifying scores
+        qualifying_scores_db = session.exec(
+            select(QualifyingScore)
+            .where(QualifyingScore.golfer_id == golfer_id)
+            .where(QualifyingScore.year >= min_date.year)
+        ).all()
+        for qualifying_score_db in qualifying_scores_db:
+            round_summaries.append(
+                RoundSummary(
+                    round_type=RoundType.QUALIFYING,
+                    date_played=qualifying_score_db.date_played,
+                    date_updated=qualifying_score_db.date_updated,
+                    course_name=f"Qualifying Score: {qualifying_score_db.course_name if qualifying_score_db.course_name is not None else qualifying_score_db.type}",
+                    track_name=(
+                        qualifying_score_db.track_name
+                        if qualifying_score_db.track_name is not None
+                        else None
+                    ),
+                    tee_name=(
+                        qualifying_score_db.tee_name
+                        if qualifying_score_db.tee_name is not None
+                        else None
+                    ),
+                    tee_gender=(
+                        qualifying_score_db.tee_gender
+                        if qualifying_score_db.tee_gender is not None
+                        else None
+                    ),
+                    tee_par=(
+                        qualifying_score_db.tee_par
+                        if qualifying_score_db.tee_par is not None
+                        else None
+                    ),
+                    tee_rating=(
+                        qualifying_score_db.tee_rating
+                        if qualifying_score_db.tee_rating is not None
+                        else None
+                    ),
+                    tee_slope=(
+                        qualifying_score_db.tee_slope
+                        if qualifying_score_db.tee_slope is not None
+                        else None
+                    ),
+                    gross_score=(
+                        qualifying_score_db.gross_score
+                        if qualifying_score_db.gross_score is not None
+                        else None
+                    ),
+                    adjusted_gross_score=(
+                        qualifying_score_db.adjusted_gross_score
+                        if qualifying_score_db.adjusted_gross_score is not None
+                        else None
+                    ),
+                    score_differential=qualifying_score_db.score_differential,
+                )
+            )
+    return sorted(
+        round_summaries,
+        key=lambda round_summary: round_summary.date_played,
+        reverse=True,
+    )
