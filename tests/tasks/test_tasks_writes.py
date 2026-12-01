@@ -95,7 +95,7 @@ def mail(monkeypatch: pytest.MonkeyPatch) -> list:
 @pytest.mark.xfail(
     strict=True,
     raises=TypeError,
-    reason="EmailStr() is not callable since pydantic v2 (issue to be filed)",
+    reason="EmailStr() is not callable since pydantic v2 #347",
 )
 def test_update_golfer_handicaps_emails_handicappers(
     session: Session, record: ScoringRecord, mail: list
@@ -129,7 +129,7 @@ def test_update_golfer_handicaps_no_handicapper_no_email(
 @pytest.mark.xfail(
     strict=True,
     raises=TypeError,
-    reason="EmailStr() is not callable since pydantic v2 (issue to be filed)",
+    reason="EmailStr() is not callable since pydantic v2 #347",
 )
 def test_get_email_config(monkeypatch: pytest.MonkeyPatch):
     settings = SimpleNamespace(

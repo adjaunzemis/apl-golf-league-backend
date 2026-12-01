@@ -90,7 +90,7 @@ def test_initialize_schedule_unknown_flight(client_admin):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="initialize-schedule has no authentication (issue to be filed)",
+    reason="initialize-schedule has no authentication #348",
 )
 def test_initialize_schedule_requires_login(flight_id: int, client_unauthorized):
     response = client_unauthorized.post(
