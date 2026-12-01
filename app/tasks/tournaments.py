@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from loguru import logger
 from sqlmodel import Session
@@ -111,10 +111,10 @@ def compile_tournament_handicaps(
     logger.info(f"Processing handicaps for {len(teams)} teams")
 
     if tournament.date is None:
-        err_msg = f"Cannot compute handicaps for tournament without date"
+        err_msg = "Cannot compute handicaps for tournament without date"
         logger.error(err_msg)
         raise ValueError(err_msg)
-    hcp_min_date = datetime(tournament.date.year - 2, 1, 1)
+    hcp_min_date = datetime(tournament.date.year - 2, 1, 1, tzinfo=timezone.utc)
     hcp_max_date = tournament.date
     logger.info(
         f"Computing handicap indexes using rounds from {hcp_min_date} to {hcp_max_date}"
@@ -184,7 +184,7 @@ def compile_tournament_handicaps(
 
     team_handicaps: list[TournamentTeamHandicapData] = []
     if tournament.scramble:
-        logger.info(f"Computing team handicaps for scramble")
+        logger.info("Computing team handicaps for scramble")
         for team_id, golfer_handicaps in team_golfer_handicaps.items():
             team = teams_by_id[team_id]
             team_hcp = TournamentTeamHandicapData(
