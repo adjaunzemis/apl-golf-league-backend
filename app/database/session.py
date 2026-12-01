@@ -9,7 +9,7 @@ from collections.abc import Generator
 from functools import lru_cache
 
 from sqlalchemy.future import Engine
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, create_engine
 
 from app.config import get_settings
 
@@ -35,10 +35,6 @@ def get_sql_db_engine() -> Engine:
         },
         echo=settings.apl_golf_league_api_database_echo,
     )
-
-
-def create_sql_db_and_tables() -> None:
-    SQLModel.metadata.create_all(get_sql_db_engine())
 
 
 def get_sql_db_session() -> Generator[Session]:
