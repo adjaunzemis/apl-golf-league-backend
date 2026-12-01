@@ -64,6 +64,7 @@ def test_create_team_flight(
     )
     session.add(LeagueDues(year=2021, type=LeagueDuesType.FLIGHT_DUES, amount=50))
 
+    session.add(Division(name="Test Division", gender=TeeGender.MENS, id=1))
     session.commit()
 
     response = client_unauthorized.post(
@@ -109,6 +110,7 @@ def test_create_team_flight_invalid(
 
 
 def test_read_teams(session: Session, client_unauthorized: TestClient):
+    session.add(Division(name="Test Division", gender=TeeGender.MENS, id=1))
     golfers = [
         Golfer(name="Test Golfer 1", id=1),
         Golfer(name="Test Golfer 2", id=2),
@@ -137,6 +139,7 @@ def test_read_teams(session: Session, client_unauthorized: TestClient):
     for team in teams:
         session.add(team)
 
+    session.flush()  # parents must exist before links
     session.add(
         TeamGolferLink(team_id=1, golfer_id=1, division_id=1, role=TeamRole.CAPTAIN)
     )
@@ -181,11 +184,13 @@ def test_read_team_flight(session: Session, client_unauthorized: TestClient):
         )
     )
     session.add(Division(name="Test Division", gender=TeeGender.MENS, id=1))
+    session.flush()  # the division must exist before it's linked
     session.add(FlightDivisionLink(flight_id=1, division_id=1))
 
     team = Team(name="Test Team 1", flight_id=1, id=1)
     session.add(team)
 
+    session.flush()  # parents must exist before links
     session.add(FlightTeamLink(flight_id=1, team_id=1))
 
     session.add(

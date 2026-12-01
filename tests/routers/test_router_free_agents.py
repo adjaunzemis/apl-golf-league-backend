@@ -5,6 +5,8 @@ from sqlmodel import Session
 from app.models.flight import FlightFreeAgent, FlightFreeAgentCadence
 from app.models.tournament import TournamentFreeAgent
 
+pytestmark = pytest.mark.usefixtures("base_records")
+
 
 @pytest.fixture()
 def session_with_flight_free_agents(session: Session):

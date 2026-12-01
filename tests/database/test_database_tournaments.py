@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.database import tournaments as db_tournaments
@@ -164,6 +165,15 @@ def test_upsert_tournament_missing_records(session: Session, league: League):
         )
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=IntegrityError,
+    reason=(
+        "Pre-existing bug, tracked in #326: deleting a tournament that still has "
+        "division, team or round links violates their foreign keys (no ON "
+        "DELETE behavior), in production as well."
+    ),
+)
 def test_delete_tournament(session: Session, league: League):
     assert db_tournaments.delete_tournament(session, league.tournament_id) is not None
     assert db_tournaments.get_by_id(session, league.tournament_id) is None

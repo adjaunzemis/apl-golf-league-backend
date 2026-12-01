@@ -8,7 +8,7 @@ from app.database import handicaps as db_handicap
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.handicap import HandicapIndex
 from app.models.qualifying_score import QualifyingScoreCreate, QualifyingScoreType
-from app.models.round import RoundType, ScoringType
+from app.models.round import Round, RoundType, ScoringType
 from tests.scoring_records import ScoringRecord, days_ago, today
 
 
@@ -18,9 +18,23 @@ def generate_random_number(min_value: float = -5, max_value: float = 36):
 
 
 @pytest.mark.parametrize("num_rounds", [0, 1, 5, 10, 20, 30, 40, 50, 100])
-def test_get_handicap_history_for_golfer(session: Session, num_rounds: int):
-    # Initialize database with handicap entries
+def test_get_handicap_history_for_golfer(
+    base_records: Session, session: Session, num_rounds: int
+):
+    # Initialize database with handicap entries (golfer 1 is a base record)
     GOLFER_ID = 1
+    session.add_all(
+        Round(
+            id=idx + 1,
+            tee_id=1,
+            type=RoundType.FLIGHT,
+            scoring_type=ScoringType.INDIVIDUAL,
+            date_played=datetime(2024, 6, 1, tzinfo=timezone.utc),
+            date_updated=datetime(2024, 6, 1, tzinfo=timezone.utc),
+        )
+        for idx in range(num_rounds)
+    )
+    session.flush()
     handicaps: list[HandicapIndex] = []
     for idx in range(num_rounds):
         hcp = HandicapIndex(

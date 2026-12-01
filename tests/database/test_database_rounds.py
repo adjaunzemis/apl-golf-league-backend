@@ -16,6 +16,7 @@ from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from tests.league_fixture import League
 
 
+@pytest.mark.usefixtures("base_records")
 @pytest.mark.parametrize(
     "num_rounds, query_ids", [(1, [1]), (3, [2, 3]), (5, [10]), (5, [2, 10])]
 )

@@ -1,3 +1,5 @@
+import pytest
+
 """Checks that write endpoints commit their changes.
 
 Repository functions in `app.database` only flush; the router owns the
@@ -18,6 +20,8 @@ from app.models.season import Season
 from app.models.substitute import Substitute
 from app.models.tournament import TournamentFreeAgent
 from app.models.user import User
+
+pytestmark = pytest.mark.usefixtures("base_records")
 
 
 def test_create_season_is_committed(session: Session, client_admin: TestClient):
