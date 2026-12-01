@@ -1,3 +1,5 @@
+import importlib
+import pkgutil
 from logging.config import fileConfig
 
 from alembic import context
@@ -17,8 +19,13 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
+import app.models
 from app.dependencies import get_sql_db_uri
-from app.models import *  # noqa: F403 (IMPORTANT: import all models)
+
+# Import every model module, so all tables are registered on SQLModel.metadata.
+# (app/models/__init__.py is empty, so `from app.models import *` imports none)
+for module in pkgutil.iter_modules(app.models.__path__):
+    importlib.import_module(f"app.models.{module.name}")
 
 target_metadata = SQLModel.metadata
 
