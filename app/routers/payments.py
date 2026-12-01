@@ -2,13 +2,13 @@ from http import HTTPStatus
 from typing import List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session
 
+from app.database import payments as db_payments
+from app.database import tournaments as db_tournaments
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
-from app.models.golfer import Golfer
 from app.models.payment import (
-    LeagueDues,
     LeagueDuesPayment,
     LeagueDuesPaymentRead,
     LeagueDuesPaymentUpdate,
@@ -20,7 +20,6 @@ from app.models.payment import (
     TournamentEntryFeePaymentUpdate,
     TournamentEntryFeeType,
 )
-from app.models.tournament import Tournament
 from app.models.user import User
 
 router = APIRouter(prefix="/payments", tags=["Payments"])
@@ -98,18 +97,16 @@ class TournamentEntryFeePaypalTransaction(APLGLBaseModel):
 async def read_league_dues_amounts_for_year(
     *, session: Session = Depends(get_sql_db_session), year: int
 ):
-    return session.exec(select(LeagueDues).where(LeagueDues.year == year)).all()
+    return db_payments.get_league_dues(session, year)
 
 
 @router.get("/dues/info", response_model=List[LeagueDuesPaymentInfo])
 async def read_league_dues_payment_info_for_year(
     *, session: Session = Depends(get_sql_db_session), year: int
 ):
-    payment_query_data = session.exec(
-        select(LeagueDuesPayment, Golfer)
-        .join(Golfer, onclause=Golfer.id == LeagueDuesPayment.golfer_id)
-        .where(LeagueDuesPayment.year == year)
-    ).all()
+    payment_query_data = db_payments.get_league_dues_payments_with_golfers(
+        session, year
+    )
     return [
         LeagueDuesPaymentInfo(
             id=payment_db.id,
@@ -137,11 +134,9 @@ async def read_league_dues_payment_data_for_year(
             status_code=HTTPStatus.UNAUTHORIZED,
             detail="User not authorized to view payments",
         )
-    payment_query_data = session.exec(
-        select(LeagueDuesPayment, Golfer)
-        .join(Golfer, onclause=Golfer.id == LeagueDuesPayment.golfer_id)
-        .where(LeagueDuesPayment.year == year)
-    ).all()
+    payment_query_data = db_payments.get_league_dues_payments_with_golfers(
+        session, year
+    )
     return [
         LeagueDuesPaymentData(
             id=payment_db.id,
@@ -172,41 +167,39 @@ async def post_league_dues_paypal_transaction(
         for item in transaction.items:
             payment_db = None
             if item.id is not None:
-                payment_db = session.get(LeagueDuesPayment, item.id)
+                payment_db = db_payments.get_league_dues_payment(session, item.id)
 
             if not payment_db:  # create new payment entry in database
-                dues_amount = session.exec(
-                    select(LeagueDues.amount)
-                    .where(LeagueDues.year == transaction.year)
-                    .where(LeagueDues.type == item.type)
-                ).one()
-
-                payment_db = LeagueDuesPayment(
-                    golfer_id=item.golfer_id,
-                    year=transaction.year,
-                    type=item.type,
-                    amount_due=dues_amount,
+                dues_amount = db_payments.get_league_dues_amount(
+                    session, transaction.year, item.type
                 )
-                session.add(payment_db)
-                session.commit()
-                session.refresh(payment_db)
+
+                payment_db = db_payments.create_league_dues_payment(
+                    session,
+                    LeagueDuesPayment(
+                        golfer_id=item.golfer_id,
+                        year=transaction.year,
+                        type=item.type,
+                        amount_due=dues_amount,
+                    ),
+                )
 
             # Update payment entry
-            setattr(
-                payment_db, "amount_paid", payment_db.amount_due
-            )  # TODO: validate from transaction
-            setattr(payment_db, "is_paid", True)  # TODO: validate from transaction
-            setattr(payment_db, "method", PaymentMethod.PAYPAL)
-
+            payment_update = LeagueDuesPaymentUpdate(
+                amount_paid=payment_db.amount_due,  # TODO: validate from transaction
+                is_paid=True,  # TODO: validate from transaction
+                method=PaymentMethod.PAYPAL,
+                comment=f"{transaction.description} | {transaction.resource_id} | {transaction.update_time} | {transaction.payer_name} | {transaction.payer_email}",
+            )
             if first_item_payment_id is not None:
-                setattr(payment_db, "linked_payment_id", first_item_payment_id)
+                payment_update.linked_payment_id = first_item_payment_id
+            payment_db = db_payments.update_league_dues_payment(
+                session, payment_db.id, payment_update
+            )
 
-            payment_comment = f"{transaction.description} | {transaction.resource_id} | {transaction.update_time} | {transaction.payer_name} | {transaction.payer_email}"
-            setattr(payment_db, "comment", payment_comment)
-
-            session.add(payment_db)
+            # Commit each item, so items already processed stay recorded if a
+            # later item fails
             session.commit()
-            session.refresh(payment_db)
 
             # Cache first payment id of group of items
             if first_item_payment_id is None:
@@ -231,13 +224,9 @@ async def update_league_dues_payment(
             status_code=HTTPStatus.UNAUTHORIZED,
             detail="User not authorized to update payments",
         )
-    payment_db = session.get(LeagueDuesPayment, payment_id)
+    payment_db = db_payments.update_league_dues_payment(session, payment_id, payment)
     if not payment_db:
         raise HTTPException(status_code=404, detail="Payment not found")
-    payment_data = payment.model_dump(exclude_unset=True)
-    for key, value in payment_data.items():
-        setattr(payment_db, key, value)
-    session.add(payment_db)
     session.commit()
     session.refresh(payment_db)
     return payment_db
@@ -249,11 +238,9 @@ async def update_league_dues_payment(
 async def read_tournament_entry_fees_payment_info(
     *, session: Session = Depends(get_sql_db_session), tournament_id: int
 ):
-    payment_query_data = session.exec(
-        select(TournamentEntryFeePayment, Golfer)
-        .join(Golfer, onclause=Golfer.id == TournamentEntryFeePayment.golfer_id)
-        .where(TournamentEntryFeePayment.tournament_id == tournament_id)
-    ).all()
+    payment_query_data = db_payments.get_tournament_entry_fee_payments_with_golfers(
+        session, tournament_id
+    )
     return [
         TournamentEntryFeePaymentInfo(
             id=payment_db.id,
@@ -284,11 +271,9 @@ async def read_tournament_entry_fee_payment_data(
             status_code=HTTPStatus.UNAUTHORIZED,
             detail="User not authorized to view payments",
         )
-    payment_query_data = session.exec(
-        select(TournamentEntryFeePayment, Golfer)
-        .join(Golfer, onclause=Golfer.id == TournamentEntryFeePayment.golfer_id)
-        .where(TournamentEntryFeePayment.tournament_id == tournament_id)
-    ).all()
+    payment_query_data = db_payments.get_tournament_entry_fee_payments_with_golfers(
+        session, tournament_id
+    )
     return [
         TournamentEntryFeePaymentData(
             id=payment_db.id,
@@ -320,45 +305,51 @@ async def post_tournament_entry_fee_paypal_transaction(
         for item in transaction.items:
             payment_db = None
             if item.id is not None:
-                payment_db = session.get(TournamentEntryFeePayment, item.id)
+                payment_db = db_payments.get_tournament_entry_fee_payment(
+                    session, item.id
+                )
 
             if not payment_db:  # create new payment entry in database
-                tournament_db = session.exec(
-                    select(Tournament).where(Tournament.id == transaction.tournament_id)
-                ).one()
+                tournament_db = db_tournaments.get_by_id(
+                    session, transaction.tournament_id
+                )
+                if tournament_db is None:
+                    raise ValueError(
+                        f"Tournament (id={transaction.tournament_id}) not found"
+                    )
 
                 if item.type == TournamentEntryFeeType.MEMBER_FEE:
                     entry_fee = tournament_db.members_entry_fee
                 else:
                     entry_fee = tournament_db.non_members_entry_fee
 
-                payment_db = TournamentEntryFeePayment(
-                    golfer_id=item.golfer_id,
-                    year=transaction.year,
-                    tournament_id=transaction.tournament_id,
-                    type=item.type,
-                    amount_due=entry_fee,
+                payment_db = db_payments.create_tournament_entry_fee_payment(
+                    session,
+                    TournamentEntryFeePayment(
+                        golfer_id=item.golfer_id,
+                        year=transaction.year,
+                        tournament_id=transaction.tournament_id,
+                        type=item.type,
+                        amount_due=entry_fee,
+                    ),
                 )
-                session.add(payment_db)
-                session.commit()
-                session.refresh(payment_db)
 
             # Update payment entry
-            setattr(
-                payment_db, "amount_paid", payment_db.amount_due
-            )  # TODO: validate from transaction
-            setattr(payment_db, "is_paid", True)  # TODO: validate from transaction
-            setattr(payment_db, "method", PaymentMethod.PAYPAL)
-
+            payment_update = TournamentEntryFeePaymentUpdate(
+                amount_paid=payment_db.amount_due,  # TODO: validate from transaction
+                is_paid=True,  # TODO: validate from transaction
+                method=PaymentMethod.PAYPAL,
+                comment=f"{transaction.description} | {transaction.resource_id} | {transaction.update_time} | {transaction.payer_name} | {transaction.payer_email}",
+            )
             if first_item_payment_id is not None:
-                setattr(payment_db, "linked_payment_id", first_item_payment_id)
+                payment_update.linked_payment_id = first_item_payment_id
+            payment_db = db_payments.update_tournament_entry_fee_payment(
+                session, payment_db.id, payment_update
+            )
 
-            payment_comment = f"{transaction.description} | {transaction.resource_id} | {transaction.update_time} | {transaction.payer_name} | {transaction.payer_email}"
-            setattr(payment_db, "comment", payment_comment)
-
-            session.add(payment_db)
+            # Commit each item, so items already processed stay recorded if a
+            # later item fails
             session.commit()
-            session.refresh(payment_db)
 
             # Cache first payment id of group of items
             if first_item_payment_id is None:
@@ -383,13 +374,11 @@ async def update_tournament_entry_fee_payment(
             status_code=HTTPStatus.UNAUTHORIZED,
             detail="User not authorized to update payments",
         )
-    payment_db = session.get(TournamentEntryFeePayment, payment_id)
+    payment_db = db_payments.update_tournament_entry_fee_payment(
+        session, payment_id, payment
+    )
     if not payment_db:
         raise HTTPException(status_code=404, detail="Payment not found")
-    payment_data = payment.model_dump(exclude_unset=True)
-    for key, value in payment_data.items():
-        setattr(payment_db, key, value)
-    session.add(payment_db)
     session.commit()
     session.refresh(payment_db)
     return payment_db
