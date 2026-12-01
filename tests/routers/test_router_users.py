@@ -4,10 +4,16 @@ These guard the password hashing (passlib/bcrypt) and JWT handling, so a
 dependency upgrade that breaks them fails here. See #329.
 """
 
+import base64
+import hashlib
+import hmac
+import json
+from datetime import datetime, timedelta, timezone
+
+import jwt
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from jose import jwt
 from sqlmodel import Session, select
 
 from app.config import get_settings
@@ -23,7 +29,7 @@ TEST_SETTINGS = {
     "APL_GOLF_LEAGUE_API_DATABASE_PORT_INTERNAL": "5432",
     "APL_GOLF_LEAGUE_API_DATABASE_NAME": "test",
     "APL_GOLF_LEAGUE_API_DATABASE_SCHEMA": "public",
-    "APL_GOLF_LEAGUE_API_ACCESS_TOKEN_SECRET_KEY": "test-secret-key",
+    "APL_GOLF_LEAGUE_API_ACCESS_TOKEN_SECRET_KEY": "test-secret-key-at-least-32-bytes",
     "APL_GOLF_LEAGUE_API_ACCESS_TOKEN_ALGORITHM": "HS256",
     "APL_GOLF_LEAGUE_API_ACCESS_TOKEN_EXPIRE_MINUTES": "30",
     "MAIL_USERNAME": "test",
@@ -148,6 +154,83 @@ def test_read_current_user_disabled(users, client_unauthorized: TestClient):
     response = client_unauthorized.get("/users/me", headers=headers)
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert response.json()["detail"] == "Inactive user"
+
+
+# --- Token checks --------------------------------------------------------------
+# Tokens are built by hand, so these tests pin the behavior independently of
+# the JWT library (#337).
+
+
+def b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def make_token(
+    claims: dict,
+    key: str = TEST_SETTINGS["APL_GOLF_LEAGUE_API_ACCESS_TOKEN_SECRET_KEY"],
+    alg: str = "HS256",
+) -> str:
+    header = b64url(json.dumps({"alg": alg, "typ": "JWT"}).encode())
+    payload = b64url(json.dumps(claims).encode())
+    signing_input = f"{header}.{payload}".encode()
+    if alg == "none":
+        return f"{header}.{payload}."
+    digest = {"HS256": hashlib.sha256, "HS512": hashlib.sha512}[alg]
+    signature = hmac.new(key.encode(), signing_input, digest).digest()
+    return f"{header}.{payload}.{b64url(signature)}"
+
+
+def expires_in(minutes: int) -> int:
+    return int((datetime.now(timezone.utc) + timedelta(minutes=minutes)).timestamp())
+
+
+def get_me(client: TestClient, token: str):
+    return client.get("/users/me", headers={"Authorization": f"Bearer {token}"})
+
+
+def test_hand_made_token_accepted(users, client_unauthorized: TestClient):
+    # Also shows that tokens issued before a library change stay valid
+    response = get_me(
+        client_unauthorized, make_token({"sub": "alice", "exp": expires_in(60)})
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["username"] == "alice"
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        pytest.param(make_token({"sub": "alice", "exp": expires_in(-5)}), id="expired"),
+        pytest.param(
+            make_token({"sub": "alice", "exp": expires_in(60)}, key="wrong-key"),
+            id="wrong-key",
+        ),
+        pytest.param(
+            make_token({"sub": "alice", "exp": expires_in(60)}, alg="none"),
+            id="alg-none",
+        ),
+        pytest.param(
+            make_token({"sub": "alice", "exp": expires_in(60)}, alg="HS512"),
+            id="unexpected-algorithm",
+        ),
+        pytest.param(make_token({"exp": expires_in(60)}), id="missing-sub"),
+        pytest.param(
+            make_token({"sub": "nobody", "exp": expires_in(60)}), id="unknown-user"
+        ),
+        pytest.param(
+            make_token({"sub": "bob", "exp": expires_in(60)}).split(".")[0]
+            + "."
+            + b64url(json.dumps({"sub": "admin", "exp": expires_in(60)}).encode())
+            + "."
+            + make_token({"sub": "bob", "exp": expires_in(60)}).split(".")[2],
+            id="tampered-payload",
+        ),
+    ],
+)
+def test_invalid_token_rejected(users, client_unauthorized: TestClient, token: str):
+    response = get_me(client_unauthorized, token)
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.json()["detail"] == "Could not validate credentials"
 
 
 # --- Changing passwords --------------------------------------------------------

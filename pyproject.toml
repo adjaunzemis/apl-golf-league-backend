@@ -19,12 +19,12 @@ dependencies = [
     "protobuf>=7.36.0,<7.37.0",
     "pydantic-settings>=2.16.2,<3",
     "pydantic>=2.14.3,<3",
-    "python-jose[cryptography]>=3.3.0,<4.0.0",
     "python-multipart>=0.0.31,<1.0.0",
     "rapidfuzz>=3.14.3",
     "sqlmodel>=0.0.4,<1.0.0",
     "uvicorn>=0.15.0,<1.0.0",
     "psycopg[binary]>=3.3,<4",
+    "pyjwt>=2.10.0,<3.0.0",
 ]
 
 [dependency-groups]
