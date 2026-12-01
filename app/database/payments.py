@@ -112,3 +112,43 @@ def update_tournament_entry_fee_payment(
     session.flush()
     session.refresh(payment_db)
     return payment_db
+
+
+def find_league_dues_payment(
+    session: Session, golfer_id: int, year: int, type: LeagueDuesType | None = None
+) -> LeagueDuesPayment | None:
+    """A golfer's dues payment for a year, optionally of one type.
+
+    Raises `sqlalchemy.exc.MultipleResultsFound` if `type` is omitted and the
+    golfer has more than one dues payment that year.
+    """
+    query = (
+        select(LeagueDuesPayment)
+        .where(LeagueDuesPayment.golfer_id == golfer_id)
+        .where(LeagueDuesPayment.year == year)
+    )
+    if type is not None:
+        query = query.where(LeagueDuesPayment.type == type)
+    return session.exec(query).one_or_none()
+
+
+def delete_league_dues_payment(session: Session, payment: LeagueDuesPayment) -> None:
+    session.delete(payment)
+    session.flush()
+
+
+def find_tournament_entry_fee_payment(
+    session: Session, tournament_id: int, golfer_id: int
+) -> TournamentEntryFeePayment | None:
+    return session.exec(
+        select(TournamentEntryFeePayment)
+        .where(TournamentEntryFeePayment.tournament_id == tournament_id)
+        .where(TournamentEntryFeePayment.golfer_id == golfer_id)
+    ).one_or_none()
+
+
+def delete_tournament_entry_fee_payment(
+    session: Session, payment: TournamentEntryFeePayment
+) -> None:
+    session.delete(payment)
+    session.flush()

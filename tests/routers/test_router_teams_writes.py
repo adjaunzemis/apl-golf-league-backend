@@ -3,6 +3,7 @@
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import NoResultFound
 from sqlmodel import Session, select
 
 from app.models.flight_team_link import FlightTeamLink
@@ -408,3 +409,18 @@ def test_delete_team_not_found(client_admin: TestClient):
 def test_delete_team_non_admin(league: League, client_non_admin: TestClient):
     response = client_non_admin.delete(f"/teams/{league.home_team_id}")
     assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_create_flight_team_saves_nothing_on_error(
+    signup: dict, session: Session, client_unauthorized
+):
+    # Without a dues amount for the year, sign-up fails after the team and its
+    # flight link were written. They are committed together, so nothing stays.
+    session.delete(session.exec(select(LeagueDues)).one())
+    session.commit()
+
+    with pytest.raises(NoResultFound):
+        client_unauthorized.post("/teams/", json=flight_team(signup, name="Orphan"))
+
+    session.rollback()
+    assert session.exec(select(Team).where(Team.name == "Orphan")).all() == []
