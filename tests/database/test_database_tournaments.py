@@ -178,3 +178,26 @@ def test_tournament_writes_do_not_commit(session: Session, league: League):
     session.rollback()
     session.expire_all()
     assert session.get(Tournament, league.tournament_id).name == "Test Tournament"
+
+
+def test_get_tournaments_with_unset_optional_fields(session: Session, league: League):
+    tournament = session.get(Tournament, league.tournament_id)
+    for field in (
+        "date",
+        "logo_url",
+        "secretary",
+        "secretary_email",
+        "secretary_phone",
+        "signup_start_date",
+        "signup_stop_date",
+        "members_entry_fee",
+        "non_members_entry_fee",
+    ):
+        setattr(tournament, field, None)
+    session.add(tournament)
+    session.commit()
+
+    (data,) = db_tournaments.get_tournaments(session, [league.tournament_id])
+    assert data.secretary is None
+    assert data.date is None
+    assert data.members_entry_fee is None

@@ -398,14 +398,6 @@ def test_delete_team_not_found(client_admin: TestClient):
     assert client_admin.delete("/teams/99999").status_code == 404
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason=(
-        "Pre-existing bug: the 403 for non-admins is built with a misspelled "
-        "keyword (`defailt=`), so HTTPException raises TypeError instead."
-    ),
-)
 def test_delete_team_non_admin(league: League, client_non_admin: TestClient):
     response = client_non_admin.delete(f"/teams/{league.home_team_id}")
     assert response.status_code == status.HTTP_403_FORBIDDEN

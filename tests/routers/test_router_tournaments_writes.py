@@ -107,7 +107,8 @@ def rounds_payload(session: Session, league: League, **round_overrides) -> dict:
     raises=StatementError,
     reason=(
         "Pre-existing bug since sqlmodel 0.0.50 (#241): the new round's "
-        "date_updated is a naive datetime.today(), which SQLModel rejects."
+        "date_updated is a naive datetime.today(), which SQLModel rejects. "
+        "Tracked in #318."
     ),
 )
 def test_post_tournament_rounds(league: League, session: Session, client_admin):
@@ -193,3 +194,18 @@ def test_update_tournament_saves_nothing_when_division_missing(
     session.rollback()
     session.expire_all()
     assert session.get(Tournament, league.tournament_id).name == "Test Tournament"
+
+
+def test_read_tournament_with_unset_optional_fields(
+    league: League, session: Session, client_unauthorized
+):
+    tournament = session.get(Tournament, league.tournament_id)
+    tournament.secretary = None
+    tournament.logo_url = None
+    tournament.members_entry_fee = None
+    session.add(tournament)
+    session.commit()
+
+    response = client_unauthorized.get(f"/tournaments/{league.tournament_id}")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["secretary"] is None

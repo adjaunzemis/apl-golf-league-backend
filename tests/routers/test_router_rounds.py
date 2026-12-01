@@ -338,13 +338,6 @@ def test_submit_round_error(
         assert all([detail in response.json()["detail"] for detail in expected_detail])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Pre-existing bug: the submit response sets golfer_id to the new round's "
-        "id. Hidden in test_submit_round because both ids are 1 there."
-    ),
-)
 def test_submit_round_response_golfer_id(
     session: Session, client_admin: TestClient, round_validate_data_valid: dict
 ):

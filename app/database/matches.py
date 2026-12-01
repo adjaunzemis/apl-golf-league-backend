@@ -91,11 +91,8 @@ def get_match_ids(
     session: Session, team_id: int | None = None, offset: int = 0, limit: int = 100
 ) -> list[int]:
     if team_id:  # limit to specific team
-        # NOTE: Python `or` between SQL expressions only applies the second
-        # condition (away team). Kept as-is in this refactor; see the strict
-        # xfail test_read_matches_for_home_team.
         query = select(Match.id).where(
-            Match.home_team_id == team_id or Match.away_team_id == team_id
+            or_(Match.home_team_id == team_id, Match.away_team_id == team_id)
         )
     else:
         query = select(Match.id)

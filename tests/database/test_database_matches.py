@@ -58,10 +58,12 @@ def test_get_match_ids(session: Session, league: League):
 
     assert db_matches.get_match_ids(session) == [league.match_id, other.id]
     assert db_matches.get_match_ids(session, offset=1, limit=1) == [other.id]
-    # Pre-existing behavior: the team filter only matches the away team
-    assert db_matches.get_match_ids(session, team_id=league.away_team_id) == [
-        league.match_id
-    ]
+    # The team filter matches the team at home or away
+    for team_id in (league.home_team_id, league.away_team_id):
+        assert db_matches.get_match_ids(session, team_id=team_id) == [
+            league.match_id,
+            other.id,
+        ]
 
 
 def test_get_match(session: Session, league: League):

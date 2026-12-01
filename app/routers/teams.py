@@ -145,7 +145,7 @@ async def delete_team(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.FORBIDDEN, defailt="User not allowed to delete teams"
+            status_code=HTTPStatus.FORBIDDEN, detail="User not allowed to delete teams"
         )
 
     team_db = db_teams.get_by_id(session, team_id)

@@ -153,7 +153,7 @@ def delete_course(session: Session, course_id: int) -> Course | None:
 def upsert_course(session: Session, course_data: CourseData) -> Course:
     """Updates/inserts a course data record."""
     if course_data.id is None:  # create new course
-        course_db = Course.model_validate(course_data)
+        course_db = Course.model_validate(course_data.model_dump(exclude={"tracks"}))
     else:  # update existing course
         course_db = session.get(Course, course_data.id)
         if not course_db:
@@ -176,7 +176,7 @@ def upsert_course(session: Session, course_data: CourseData) -> Course:
 def upsert_track(session: Session, track_data: TrackData, course_id: int) -> Track:
     """Updates/inserts a track data record."""
     if track_data.id is None:  # create new track
-        track_db = Track.model_validate(track_data)
+        track_db = Track.model_validate(track_data.model_dump(exclude={"tees"}))
     else:  # update existing track
         track_db = session.get(Track, track_data.id)
         if not track_db:
@@ -200,7 +200,7 @@ def upsert_track(session: Session, track_data: TrackData, course_id: int) -> Tra
 def upsert_tee(session: Session, tee_data: TeeData, track_id: int) -> Tee:
     """Updates/inserts a tee data record."""
     if tee_data.id is None:  # create new tee
-        tee_db = Tee.model_validate(tee_data)
+        tee_db = Tee.model_validate(tee_data.model_dump(exclude={"holes"}))
     else:  # update existing tee
         tee_db = session.get(Tee, tee_data.id)
         if not tee_db:
