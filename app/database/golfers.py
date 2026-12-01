@@ -5,17 +5,14 @@ from datetime import datetime, timedelta, timezone
 from rapidfuzz import fuzz
 from sqlmodel import Session, select
 
+from app.models.composite import GolferData, GolferTeamData
 from app.models.division import Division
 from app.models.flight import Flight
 from app.models.flight_division_link import FlightDivisionLink
 from app.models.golfer import Golfer, GolferCreate, GolferStatistics, GolferUpdate
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
-from app.models.query_helpers import (
-    GolferData,
-    GolferTeamData,
-    get_handicap_index_data,
-)
+from app.models.query_helpers import get_handicap_index_data
 from app.models.round import Round, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.team import Team

@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
+from app.models.composite import FlightTeamWithMatchData
 from app.models.flight import Flight
 from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer
@@ -20,7 +21,6 @@ from app.models.payment import (
     TournamentEntryFeeType,
 )
 from app.models.query_helpers import (
-    FlightTeamWithMatchData,
     compute_golfer_statistics_for_matches,
     get_flight_team_golfers_for_teams,
     get_matches_for_teams,

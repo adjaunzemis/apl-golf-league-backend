@@ -11,11 +11,11 @@ from app.database import flights as db_flights
 from app.database import teams as db_teams
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
+from app.models.composite import FlightData
 from app.models.flight import Flight, FlightCreate, FlightInfo, FlightRead
 from app.models.flight_team_link import FlightTeamLink
 from app.models.match import MatchSummary
 from app.models.query_helpers import (
-    FlightData,
     get_divisions_in_flights,
     get_flights,
     get_matches_for_teams,

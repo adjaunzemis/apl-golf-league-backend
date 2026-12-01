@@ -9,11 +9,11 @@ from app.database import divisions as db_divisions
 from app.database import tournaments as db_tournaments
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
+from app.models.composite import TournamentData
 from app.models.golfer import Golfer
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
 from app.models.query_helpers import (
-    TournamentData,
     get_divisions_in_tournaments,
     get_round_summaries,
     get_rounds_for_tournament,
