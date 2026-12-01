@@ -73,5 +73,15 @@ git push --tags
 
 ## Migrations
 
-This project uses `alembic` for database migrations.
-TODO: Document common commands/procedures for generating and applying migrations.
+The database schema comes only from the `alembic` migrations in `migrations/versions/`. The container applies them (`alembic upgrade head`) before starting the API.
+
+After changing a model:
+
+```shell
+uv run alembic revision --autogenerate -m "describe the change"   # generate a migration
+# review and edit the generated file in migrations/versions/
+uv run alembic upgrade head                                      # apply it
+uv run alembic check                                             # models and migrations agree
+```
+
+The commands use the database from the app settings (`.env`). To target another database, add `-x db_url=postgresql+psycopg://user:password@host:5432/name`, as CI does.
