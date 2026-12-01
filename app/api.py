@@ -4,14 +4,12 @@ FastAPI Application
 
 import logging
 import tomllib
-from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.dependencies import create_sql_db_and_tables
 from app.routers import (
     courses,
     flights,
@@ -43,12 +41,6 @@ def _get_project_info():
     }
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    create_sql_db_and_tables()
-    yield
-
-
 app = FastAPI(
     title=_get_project_info()["name"],
     description=_get_project_info()["description"],
@@ -57,7 +49,6 @@ app = FastAPI(
         "name": _get_project_info()["authors"][0]["name"],
         "email": _get_project_info()["authors"][0]["email"],
     },
-    lifespan=lifespan,
 )
 
 CONFIG_PATH = "app/logging.config"

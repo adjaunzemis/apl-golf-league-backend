@@ -123,6 +123,51 @@ jobs:
       - name: Run tests against PostgreSQL
         run: uv run pytest tests
 
+  # Applies all migrations to an empty PostgreSQL database, checks that they
+  # match the models, and that they can be reverted (#327).
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_URL: postgresql+psycopg://test:test@localhost:5432/test
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: "pyproject.toml"
+
+      - name: Synchronize project
+        run: uv sync --dev
+
+      - name: Upgrade an empty database to the latest migration
+        run: uv run alembic -x db_url="$DB_URL" upgrade head
+
+      - name: Check the models match the migrations
+        run: uv run alembic -x db_url="$DB_URL" check
+
+      - name: Check the migrations can be reverted and reapplied
+        run: |
+          uv run alembic -x db_url="$DB_URL" downgrade base
+          uv run alembic -x db_url="$DB_URL" upgrade head
+
   # Publishes shields.io endpoint files (line and branch coverage) to the orphan
   # `badges` branch, which the README badges read. Only main pushes update it;
   # PRs never write.
