@@ -7,7 +7,7 @@ from app.database import rounds as db_rounds
 from app.models.round import Round, RoundType, ScoringType
 from app.models.team_golfer_link import TeamRole
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
-from tests.database.conftest import League
+from tests.league_fixture import League
 
 
 @pytest.mark.parametrize(

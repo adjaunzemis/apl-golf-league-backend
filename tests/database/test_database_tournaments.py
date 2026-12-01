@@ -3,7 +3,7 @@ from sqlmodel import Session
 from app.database import tournaments as db_tournaments
 from app.models.team_golfer_link import TeamRole
 from app.models.tee import TeeGender
-from tests.database.conftest import League
+from tests.league_fixture import League
 
 
 def test_get_tournaments(session: Session, league: League):
