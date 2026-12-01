@@ -100,3 +100,5 @@ extend-immutable-calls = [
 "app/validate_database_entries.py" = ["DTZ", "F541", "B", "UP"]
 "process_*.py" = ["DTZ", "B", "UP"]
 "scripts/*.ipynb" = ["B", "UP"]
+# Alembic generates migrations with typing.Union; keep them as generated
+"migrations/**" = ["UP"]
