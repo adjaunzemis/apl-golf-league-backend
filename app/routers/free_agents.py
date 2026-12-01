@@ -36,6 +36,8 @@ async def create_flight_free_agent(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Unable to create free agent",
         )
+    session.commit()
+    session.refresh(free_agent_db)
     return free_agent_db
 
 
@@ -60,6 +62,7 @@ async def delete_flight_free_agent(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Unable to delete free agent",
         )
+    session.commit()
     return free_agent_db
 
 
@@ -90,6 +93,8 @@ async def create_tournament_free_agent(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Unable to create free agent",
         )
+    session.commit()
+    session.refresh(free_agent_db)
     return free_agent_db
 
 
@@ -114,4 +119,5 @@ async def delete_tournament_free_agent(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Unable to delete free agent",
         )
+    session.commit()
     return free_agent_db

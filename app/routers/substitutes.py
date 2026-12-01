@@ -33,6 +33,8 @@ async def create_substitute(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Unable to create substitute",
         )
+    session.commit()
+    session.refresh(substitute_db)
     return substitute_db
 
 
@@ -57,4 +59,5 @@ async def delete_substitute(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Unable to delete substitute",
         )
+    session.commit()
     return substitute_db

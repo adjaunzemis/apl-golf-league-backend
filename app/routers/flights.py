@@ -6,6 +6,7 @@ from fastapi.exceptions import HTTPException
 from loguru import logger
 from sqlmodel import Session, select
 
+from app.database import divisions as db_divisions
 from app.database import flights as db_flights
 from app.database import teams as db_teams
 from app.dependencies import get_current_active_user, get_sql_db_session
@@ -22,7 +23,6 @@ from app.models.query_helpers import (
 )
 from app.models.team_golfer_link import TeamGolferLink
 from app.models.user import User
-from app.routers.utilities import upsert_division
 from app.tasks.matches import initialize_matches_for_flight
 
 router = APIRouter(prefix="/flights", tags=["Flights"])
@@ -162,7 +162,12 @@ def upsert_flight(*, session: Session, flight_data: FlightCreate) -> FlightRead:
     if flight_data.divisions is not None:
         updated_divisions = []
         for division in flight_data.divisions:
-            division_db = upsert_division(session=session, division_data=division)
+            division_db = db_divisions.upsert_division(session, division)
+            if division_db is None:
+                raise HTTPException(
+                    status_code=HTTPStatus.NOT_FOUND,
+                    detail=f"Division (id={division.id}) not found",
+                )
             updated_divisions.append(division_db)
 
         # Update the relationship - this will automatically manage FlightDivisionLink table

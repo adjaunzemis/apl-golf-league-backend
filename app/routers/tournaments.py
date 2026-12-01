@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Path, Query
 from fastapi.exceptions import HTTPException
 from sqlmodel import Session, select
 
+from app.database import divisions as db_divisions
 from app.database import tournaments as db_tournaments
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
@@ -33,7 +34,6 @@ from app.models.tournament_round_link import TournamentRoundLink
 from app.models.tournament_team_link import TournamentTeamLink
 from app.models.user import User
 from app.routers.matches import RoundInput
-from app.routers.utilities import upsert_division
 from app.tasks.tournaments import compile_tournament_handicaps
 from app.utilities.apl_handicap_system import APLHandicapSystem
 
@@ -303,7 +303,12 @@ def upsert_tournament(
     if tournament_data.divisions is not None:
         updated_divisions = []
         for division in tournament_data.divisions:
-            division_db = upsert_division(session=session, division_data=division)
+            division_db = db_divisions.upsert_division(session, division)
+            if division_db is None:
+                raise HTTPException(
+                    status_code=HTTPStatus.NOT_FOUND,
+                    detail=f"Division (id={division.id}) not found",
+                )
             updated_divisions.append(division_db)
 
         # Update the relationship - this will automatically manage TournamentDivisionLink table

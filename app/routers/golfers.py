@@ -103,7 +103,10 @@ async def create_golfer(
         )
 
     # Add to database
-    return db_golfers.create_golfer(session=session, golfer=golfer)
+    golfer_db = db_golfers.create_golfer(session=session, golfer=golfer)
+    session.commit()
+    session.refresh(golfer_db)
+    return golfer_db
 
 
 @router.get("/{golfer_id}", response_model=GolferData)
@@ -162,9 +165,12 @@ async def update_golfer(
             session=session, name=golfer.name, exclude_golfer_id=golfer_id
         )
 
-    return db_golfers.update_golfer(
+    golfer_db = db_golfers.update_golfer(
         session=session, golfer_id=golfer_id, golfer_update=golfer
     )
+    session.commit()
+    session.refresh(golfer_db)
+    return golfer_db
 
 
 @router.delete("/{golfer_id}")
@@ -183,6 +189,7 @@ async def delete_golfer(
     golfer_db = db_golfers.delete_golfer(session=session, golfer_id=golfer_id)
     if not golfer_db:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Golfer not found")
+    session.commit()
     return {"ok": True}
 
 
