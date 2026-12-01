@@ -7,16 +7,17 @@ from fastapi_mail import ConnectionConfig
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from pydantic import DirectoryPath, EmailStr
-from sqlalchemy.future import Engine
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Session
 
-from app.config import Settings
+from app.config import get_settings as get_settings
+from app.database import users as db_users
+from app.database.session import (
+    create_sql_db_and_tables as create_sql_db_and_tables,
+)
+from app.database.session import get_sql_db_engine as get_sql_db_engine
+from app.database.session import get_sql_db_session as get_sql_db_session
+from app.database.session import get_sql_db_uri as get_sql_db_uri
 from app.models.user import User
-
-
-@lru_cache()
-def get_settings():
-    return Settings()
 
 
 @lru_cache()
@@ -35,49 +36,15 @@ def get_email_config() -> ConnectionConfig:
     )
 
 
-""" SQL Database """
-
-
-@lru_cache()
-def get_sql_db_uri() -> str:
-    settings = get_settings()
-    return (
-        "postgresql://"
-        f"{settings.apl_golf_league_api_database_user}:{settings.apl_golf_league_api_database_password}"
-        f"@{settings.apl_golf_league_api_database_url}:{settings.apl_golf_league_api_database_port_internal}"
-        f"/{settings.apl_golf_league_api_database_name}"
-    )
-
-
-@lru_cache()
-def get_sql_db_engine() -> Engine:
-    settings = get_settings()
-    db_uri = get_sql_db_uri()
-    return create_engine(
-        db_uri,
-        connect_args={
-            "options": f"-c search_path={settings.apl_golf_league_api_database_schema}"
-        },
-        echo=settings.apl_golf_league_api_database_echo,
-    )
-
-
-def create_sql_db_and_tables() -> None:
-    SQLModel.metadata.create_all(get_sql_db_engine())
-
-
-def get_sql_db_session() -> Session:
-    with Session(get_sql_db_engine()) as session:
-        yield session
-
-
 """ Authentication """
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="users/token")
 
 
-def get_user(*, session: Session = Depends(get_sql_db_session), username: str) -> User:
-    return session.exec(select(User).where(User.username == username)).one_or_none()
+def get_user(
+    *, session: Session = Depends(get_sql_db_session), username: str
+) -> User | None:
+    return db_users.get_user_by_username(session, username)
 
 
 def authenticate_user(
@@ -94,13 +61,13 @@ def authenticate_user(
 def change_user_password(
     *, session: Session = Depends(get_sql_db_session), username: str, password: str
 ):
-    user = get_user(session=session, username=username)
-    if not user:
-        return False
-
     # TODO: check validity of new password
 
-    setattr(user, "hashed_password", pwd_context.hash(password))
+    user = db_users.update_user_password_hash(
+        session, username, pwd_context.hash(password)
+    )
+    if not user:
+        return False
     session.commit()
     session.refresh(user)
     return user
