@@ -32,7 +32,7 @@ def create_substitute(
         return None
     substitute_db = Substitute.model_validate(new_substitute)
     session.add(substitute_db)
-    session.commit()
+    session.flush()
     session.refresh(substitute_db)
     return substitute_db
 
@@ -46,5 +46,5 @@ def delete_substitute(
     if substitute_db is None:
         return None
     session.delete(substitute_db)
-    session.commit()
+    session.flush()
     return substitute_db

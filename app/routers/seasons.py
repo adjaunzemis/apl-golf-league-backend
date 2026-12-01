@@ -53,6 +53,8 @@ async def create_season(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unable to create season",
         )
+    session.commit()
+    session.refresh(season_db)
     return season_db
 
 
@@ -84,6 +86,8 @@ async def set_active_season(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Season not found"
         )
+    session.commit()
+    session.refresh(season_db)
     return season_db
 
 
@@ -105,6 +109,7 @@ async def delete_season(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Unable to delete season",
         )
+    session.commit()
     return season_db
 
 

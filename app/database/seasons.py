@@ -16,7 +16,7 @@ def create_season(session: Session, new_season: SeasonCreate) -> Season | None:
         return None
     season_db = Season.model_validate(new_season)
     session.add(season_db)
-    session.commit()
+    session.flush()
     session.refresh(season_db)
     return season_db
 
@@ -43,7 +43,7 @@ def set_active_season(session: Session, year: int) -> Season | None:
     # Set given season to active
     season_db.is_active = True
     session.add(season_db)
-    session.commit()
+    session.flush()
     session.refresh(season_db)
     return season_db
 
@@ -53,5 +53,5 @@ def delete_season(session: Session, year: int) -> Season | None:
     if season_db is None or season_db.is_active:
         return None
     session.delete(season_db)
-    session.commit()
+    session.flush()
     return season_db

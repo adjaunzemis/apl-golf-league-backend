@@ -286,7 +286,7 @@ def update_golfer(
         setattr(golfer_db, key, value)
 
     session.add(golfer_db)
-    session.commit()
+    session.flush()
     session.refresh(golfer_db)
     return golfer_db
 
@@ -295,7 +295,7 @@ def create_golfer(session: Session, golfer: GolferCreate) -> Golfer:
     """Create a new golfer in the database."""
     golfer_db = Golfer.model_validate(golfer)
     session.add(golfer_db)
-    session.commit()
+    session.flush()
     session.refresh(golfer_db)
     return golfer_db
 
@@ -306,7 +306,7 @@ def delete_golfer(session: Session, golfer_id: int) -> Golfer | None:
     if golfer_db is None:
         return None
     session.delete(golfer_db)
-    session.commit()
+    session.flush()
     return golfer_db
 
 

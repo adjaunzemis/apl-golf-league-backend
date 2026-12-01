@@ -35,7 +35,7 @@ def create_flight_free_agent(
         return None
     free_agent_db = FlightFreeAgent.model_validate(new_free_agent)
     session.add(free_agent_db)
-    session.commit()
+    session.flush()
     session.refresh(free_agent_db)
     return free_agent_db
 
@@ -49,7 +49,7 @@ def delete_flight_free_agent(
     if free_agent_db is None:
         return None
     session.delete(free_agent_db)
-    session.commit()
+    session.flush()
     return free_agent_db
 
 
@@ -84,7 +84,7 @@ def create_tournament_free_agent(
         return None
     free_agent_db = TournamentFreeAgent.model_validate(new_free_agent)
     session.add(free_agent_db)
-    session.commit()
+    session.flush()
     session.refresh(free_agent_db)
     return free_agent_db
 
@@ -98,5 +98,5 @@ def delete_tournament_free_agent(
     if free_agent_db is None:
         return None
     session.delete(free_agent_db)
-    session.commit()
+    session.flush()
     return free_agent_db
