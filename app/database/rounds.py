@@ -1,16 +1,24 @@
+from datetime import datetime, timezone
+
 from sqlmodel import Session, asc, select
 
 from app.database import courses as db_courses
 from app.models.course import Course
 from app.models.golfer import Golfer
 from app.models.hole import Hole
-from app.models.hole_result import HoleResult, HoleResultData
+from app.models.hole_result import (
+    HoleResult,
+    HoleResultCreate,
+    HoleResultData,
+    HoleResultUpdate,
+)
 from app.models.match_round_link import MatchRoundLink
-from app.models.round import Round, RoundResults, RoundSummary
+from app.models.round import Round, RoundResults, RoundSummary, RoundType, RoundUpdate
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink
 from app.models.tee import Tee
+from app.models.tournament import Tournament
 from app.models.tournament_round_link import TournamentRoundLink
 from app.models.tournament_team_link import TournamentTeamLink
 from app.models.track import Track
@@ -532,6 +540,128 @@ def add_round_to_match(
     session: Session, match_id: int, round_id: int, team_id: int
 ) -> MatchRoundLink:
     link = MatchRoundLink(match_id=match_id, round_id=round_id, team_id=team_id)
+    session.add(link)
+    session.flush()
+    return link
+
+
+def get_round_ids_and_types(
+    session: Session, golfer_id: int | None = None, year: int | None = None
+) -> list[tuple[int, RoundType]]:
+    """Ids and types of rounds, optionally for one golfer and/or year."""
+    query = select(Round.id, Round.type)
+    if golfer_id:
+        query = query.join(
+            RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id
+        ).where(RoundGolferLink.golfer_id == golfer_id)
+    if year:
+        query = query.where(
+            Round.date_played >= datetime(year, 1, 1, tzinfo=timezone.utc)
+        ).where(Round.date_played < datetime(year + 1, 1, 1, tzinfo=timezone.utc))
+    return list(session.exec(query).all())
+
+
+def get_tournament_id_for_round(session: Session, round_id: int) -> int:
+    """Raises `sqlalchemy.exc.NoResultFound` if the round isn't in a tournament."""
+    return session.exec(
+        select(Tournament.id)
+        .join(
+            TournamentRoundLink,
+            onclause=TournamentRoundLink.tournament_id == Tournament.id,
+        )
+        .where(TournamentRoundLink.round_id == round_id)
+    ).one()
+
+
+def get_round(session: Session, round_id: int) -> Round | None:
+    return session.get(Round, round_id)
+
+
+def update_round(session: Session, round_id: int, round: RoundUpdate) -> Round | None:
+    round_db = get_round(session, round_id)
+    if round_db is None:
+        return None
+    for key, value in round.model_dump(exclude_unset=True).items():
+        setattr(round_db, key, value)
+    session.add(round_db)
+    session.flush()
+    session.refresh(round_db)
+    return round_db
+
+
+def delete_round(session: Session, round_id: int) -> Round | None:
+    round_db = get_round(session, round_id)
+    if round_db is None:
+        return None
+    session.delete(round_db)
+    session.flush()
+    return round_db
+
+
+def get_hole_results(
+    session: Session, offset: int = 0, limit: int = 100
+) -> list[HoleResult]:
+    return list(session.exec(select(HoleResult).offset(offset).limit(limit)).all())
+
+
+def get_hole_result(session: Session, hole_result_id: int) -> HoleResult | None:
+    return session.get(HoleResult, hole_result_id)
+
+
+def create_hole_result(session: Session, hole_result: HoleResultCreate) -> HoleResult:
+    return add_hole_result(session, HoleResult.model_validate(hole_result))
+
+
+def update_hole_result(
+    session: Session, hole_result_id: int, hole_result: HoleResultUpdate
+) -> HoleResult | None:
+    hole_result_db = get_hole_result(session, hole_result_id)
+    if hole_result_db is None:
+        return None
+    for key, value in hole_result.model_dump(exclude_unset=True).items():
+        setattr(hole_result_db, key, value)
+    session.add(hole_result_db)
+    session.flush()
+    session.refresh(hole_result_db)
+    return hole_result_db
+
+
+def delete_hole_result(session: Session, hole_result_id: int) -> HoleResult | None:
+    hole_result_db = get_hole_result(session, hole_result_id)
+    if hole_result_db is None:
+        return None
+    session.delete(hole_result_db)
+    session.flush()
+    return hole_result_db
+
+
+def get_round_golfer_links(session: Session, round_id: int) -> list[RoundGolferLink]:
+    return list(
+        session.exec(
+            select(RoundGolferLink).where(RoundGolferLink.round_id == round_id)
+        ).all()
+    )
+
+
+def replace_round_golfer(
+    session: Session, link: RoundGolferLink, golfer_id: int
+) -> RoundGolferLink:
+    """Assigns a round to another golfer, keeping the playing handicap."""
+    session.delete(link)
+    new_link = RoundGolferLink(
+        round_id=link.round_id,
+        golfer_id=golfer_id,
+        playing_handicap=link.playing_handicap,
+    )
+    session.add(new_link)
+    session.flush()
+    return new_link
+
+
+def set_round_golfer_playing_handicap(
+    session: Session, link: RoundGolferLink, playing_handicap: int
+) -> RoundGolferLink:
+    link.playing_handicap = playing_handicap
     session.add(link)
     session.flush()
     return link

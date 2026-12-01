@@ -336,3 +336,43 @@ def test_submit_round_error(
 
     if expected_detail is not None:
         assert all([detail in response.json()["detail"] for detail in expected_detail])
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Pre-existing bug: the submit response sets golfer_id to the new round's "
+        "id. Hidden in test_submit_round because both ids are 1 there."
+    ),
+)
+def test_submit_round_response_golfer_id(
+    session: Session, client_admin: TestClient, round_validate_data_valid: dict
+):
+    session.add(
+        Golfer(id=7, name="Test Golfer", affiliation=GolferAffiliation.APL_EMPLOYEE)
+    )
+    session.add(Tee(id=1, name="Test", gender=TeeGender.MENS, rating=72.3, slope=123))
+    for hole_idx, hole in enumerate(round_validate_data_valid["holes"]):
+        session.add(
+            Hole(
+                id=hole_idx + 1,
+                tee_id=1,
+                number=hole["number"],
+                par=hole["par"],
+                stroke_index=hole["stroke_index"],
+            )
+        )
+    session.commit()
+
+    response = client_admin.post(
+        "/rounds/submit/",
+        json={
+            **round_validate_data_valid,
+            "golfer_id": 7,
+            "tee_id": 1,
+            "round_type": RoundType.FLIGHT,
+            "scoring_type": ScoringType.INDIVIDUAL,
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["golfer_id"] == 7

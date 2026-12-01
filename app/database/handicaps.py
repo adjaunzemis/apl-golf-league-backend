@@ -7,7 +7,7 @@ from app.models.course import Course
 from app.models.golfer import Golfer
 from app.models.handicap import HandicapIndex, ScoringRecordRound
 from app.models.hole_result import HoleResult
-from app.models.qualifying_score import QualifyingScore
+from app.models.qualifying_score import QualifyingScore, QualifyingScoreCreate
 from app.models.round import Round, RoundSummary, RoundType, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.tee import Tee
@@ -289,3 +289,52 @@ def get_rounds_in_scoring_record(
         key=lambda round_summary: round_summary.date_played,
         reverse=True,
     )
+
+
+def get_qualifying_scores_with_golfers(
+    session: Session, year: int
+) -> list[tuple[QualifyingScore, Golfer]]:
+    return list(
+        session.exec(
+            select(QualifyingScore, Golfer)
+            .join(Golfer, onclause=Golfer.id == QualifyingScore.golfer_id)
+            .where(QualifyingScore.year == year)
+        ).all()
+    )
+
+
+def get_qualifying_scores_for_golfer(
+    session: Session, golfer_id: int
+) -> list[QualifyingScore]:
+    return list(
+        session.exec(
+            select(QualifyingScore).where(QualifyingScore.golfer_id == golfer_id)
+        ).all()
+    )
+
+
+def get_qualifying_score(
+    session: Session, qualifying_score_id: int
+) -> QualifyingScore | None:
+    return session.get(QualifyingScore, qualifying_score_id)
+
+
+def create_qualifying_score(
+    session: Session, qualifying_score: QualifyingScoreCreate
+) -> QualifyingScore:
+    qualifying_score_db = QualifyingScore.model_validate(qualifying_score)
+    session.add(qualifying_score_db)
+    session.flush()
+    session.refresh(qualifying_score_db)
+    return qualifying_score_db
+
+
+def delete_qualifying_score(
+    session: Session, qualifying_score_id: int
+) -> QualifyingScore | None:
+    qualifying_score_db = get_qualifying_score(session, qualifying_score_id)
+    if qualifying_score_db is None:
+        return None
+    session.delete(qualifying_score_db)
+    session.flush()
+    return qualifying_score_db

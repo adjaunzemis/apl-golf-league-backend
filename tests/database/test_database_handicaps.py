@@ -5,7 +5,9 @@ import pytest
 from sqlmodel import Session
 
 from app.database import handicaps as db_handicap
+from app.models.golfer import Golfer, GolferAffiliation
 from app.models.handicap import HandicapIndex
+from app.models.qualifying_score import QualifyingScoreCreate, QualifyingScoreType
 from app.models.round import RoundType, ScoringType
 from tests.scoring_records import ScoringRecord, days_ago, today
 
@@ -140,3 +142,49 @@ def test_scoring_record_empty(session: Session, record: ScoringRecord):
         session, golfer_id=record.golfer.id, min_date=days_ago(100), max_date=today()
     )
     assert rounds == []
+
+
+# --- Qualifying scores -----------------------------------------------------------
+
+
+def qualifying_score_create(golfer_id: int, year: int = 2024) -> QualifyingScoreCreate:
+    return QualifyingScoreCreate(
+        golfer_id=golfer_id,
+        year=year,
+        type=QualifyingScoreType.QUALIFYING_ROUND,
+        score_differential=12.5,
+        date_updated=datetime(year, 5, 1, tzinfo=timezone.utc),
+    )
+
+
+def test_qualifying_score_crud(session: Session):
+    golfer = Golfer(name="Qualifier", affiliation=GolferAffiliation.APL_EMPLOYEE)
+    session.add(golfer)
+    session.commit()
+
+    created = db_handicap.create_qualifying_score(
+        session, qualifying_score_create(golfer.id)
+    )
+    db_handicap.create_qualifying_score(
+        session, qualifying_score_create(golfer.id, 2023)
+    )
+    assert created.id is not None
+    assert (
+        db_handicap.get_qualifying_score(session, created.id).score_differential == 12.5
+    )
+    assert db_handicap.get_qualifying_score(session, 99999) is None
+
+    assert len(db_handicap.get_qualifying_scores_for_golfer(session, golfer.id)) == 2
+    assert db_handicap.get_qualifying_scores_for_golfer(session, 99999) == []
+
+    (row,) = db_handicap.get_qualifying_scores_with_golfers(session, 2024)
+    assert row[0].id == created.id
+    assert row[1].name == "Qualifier"
+
+    assert db_handicap.delete_qualifying_score(session, created.id).id == created.id
+    assert db_handicap.get_qualifying_score(session, created.id) is None
+    assert db_handicap.delete_qualifying_score(session, 99999) is None
+
+    # Nothing is committed
+    session.rollback()
+    assert db_handicap.get_qualifying_scores_for_golfer(session, golfer.id) == []

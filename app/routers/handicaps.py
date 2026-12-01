@@ -11,15 +11,15 @@ from fastapi import (
     Query,
     status,
 )
-from sqlmodel import Session, select
+from sqlmodel import Session
 
+from app.database import golfers as db_golfers
 from app.database import handicaps as db_handicap
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
-from app.models.golfer import Golfer
+from app.models.golfer import GolferUpdate
 from app.models.handicap import HandicapIndexData, ScoringRecordRound
 from app.models.qualifying_score import (
-    QualifyingScore,
     QualifyingScoreCreate,
     QualifyingScoreRead,
 )
@@ -102,11 +102,9 @@ async def get_handicap_index(
 async def read_qualifying_scores(
     *, session: Session = Depends(get_sql_db_session), year: int
 ):
-    qualifying_score_data = session.exec(
-        select(QualifyingScore, Golfer)
-        .join(Golfer, onclause=Golfer.id == QualifyingScore.golfer_id)
-        .where(QualifyingScore.year == year)
-    ).all()
+    qualifying_score_data = db_handicap.get_qualifying_scores_with_golfers(
+        session, year
+    )
     return [
         QualifyingScoreInfo(
             golfer_id=qualifying_score_db.golfer_id,
@@ -140,36 +138,37 @@ async def create_qualifying_score(
 ):
     # TODO: Validate current user credentials
     # Validate and submit qualifying score data
-    golfer_db = session.exec(
-        select(Golfer).where(Golfer.id == qualifying_score.golfer_id)
-    ).one_or_none()
+    golfer_db = db_golfers.get_by_id(session, qualifying_score.golfer_id)
     if not golfer_db:
         raise HTTPException(
             HTTPStatus.NOT_FOUND, "Qualifying score data invalid, no such golfer"
         )
-    qualifying_score_db = QualifyingScore.model_validate(qualifying_score)
-    session.add(qualifying_score_db)
-    session.commit()
-    session.refresh(qualifying_score_db)
+    qualifying_score_db = db_handicap.create_qualifying_score(session, qualifying_score)
     # Update golfer handicap index (if possible)
-    qualifying_scores_db = session.exec(
-        select(QualifyingScore).where(QualifyingScore.golfer_id == golfer_db.id)
-    ).all()
+    qualifying_scores_db = db_handicap.get_qualifying_scores_for_golfer(
+        session, golfer_db.id
+    )
     if len(qualifying_scores_db) > 1:
         if use_legacy_handicapping:
             handicap_system = APLLegacyHandicapSystem()
         else:
             handicap_system = APLHandicapSystem()
-        golfer_db.handicap_index = handicap_system.compute_handicap_index(
-            record=[
-                qualifying_score.score_differential
-                for qualifying_score in qualifying_scores_db
-            ]
+        db_golfers.update_golfer(
+            session,
+            golfer_db.id,
+            GolferUpdate(
+                handicap_index=handicap_system.compute_handicap_index(
+                    record=[
+                        qualifying_score.score_differential
+                        for qualifying_score in qualifying_scores_db
+                    ]
+                ),
+                handicap_index_updated=datetime.now(timezone.utc),
+            ),
         )
-        golfer_db.handicap_index_updated = datetime.now(timezone.utc)
-        session.add(golfer_db)
-        session.commit()
-        session.refresh(golfer_db)
+    # Commit the qualifying score and any handicap update together
+    session.commit()
+    session.refresh(qualifying_score_db)
     # Return new qualifying score database entry
     return qualifying_score_db
 
@@ -180,7 +179,7 @@ async def create_qualifying_score(
 async def read_qualifying_score(
     *, session: Session = Depends(get_sql_db_session), qualifying_score_id: int
 ):
-    qualifying_score_db = session.get(QualifyingScore, qualifying_score_id)
+    qualifying_score_db = db_handicap.get_qualifying_score(session, qualifying_score_id)
     if not qualifying_score_db:
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND, detail="Qualifying score not found"
@@ -196,12 +195,13 @@ async def delete_qualifying_score(
     qualifying_score_id: int,
 ):
     # TODO: Validate current user credentials
-    qualifying_score_db = session.get(QualifyingScore, qualifying_score_id)
+    qualifying_score_db = db_handicap.delete_qualifying_score(
+        session, qualifying_score_id
+    )
     if not qualifying_score_db:
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND, detail="Qualifying score not found"
         )
-    session.delete(qualifying_score_db)
     session.commit()
     return {"ok": True}
 

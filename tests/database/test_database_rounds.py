@@ -1,13 +1,15 @@
 from datetime import datetime, timezone
 
 import pytest
+from sqlalchemy.exc import NoResultFound
 from sqlmodel import Session
 
 from app.database import courses as db_courses
 from app.database import rounds as db_rounds
-from app.models.hole_result import HoleResult
+from app.models.hole_result import HoleResult, HoleResultCreate, HoleResultUpdate
 from app.models.match_round_link import MatchRoundLink
-from app.models.round import Round, RoundType, ScoringType
+from app.models.round import Round, RoundType, RoundUpdate, ScoringType
+from app.models.round_golfer_link import RoundGolferLink
 from app.models.team_golfer_link import TeamRole
 from app.models.tournament_round_link import TournamentRoundLink
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
@@ -264,3 +266,101 @@ def test_add_round_to_match(session: Session, league: League):
         session.get(MatchRoundLink, (league.match_id, league.tournament_round_id))
         is None
     )
+
+
+def test_get_round_ids_and_types(session: Session, league: League):
+    everything = dict(db_rounds.get_round_ids_and_types(session))
+    assert everything == {
+        league.home_round_id: RoundType.FLIGHT,
+        league.away_round_id: RoundType.FLIGHT,
+        league.tournament_round_id: RoundType.TOURNAMENT,
+    }
+    by_golfer = db_rounds.get_round_ids_and_types(
+        session, golfer_id=league.home_golfer_id
+    )
+    assert [round_id for round_id, _ in by_golfer] == [league.home_round_id]
+    assert len(db_rounds.get_round_ids_and_types(session, year=2024)) == 3
+    assert db_rounds.get_round_ids_and_types(session, year=2023) == []
+    assert (
+        db_rounds.get_round_ids_and_types(
+            session, golfer_id=league.home_golfer_id, year=2023
+        )
+        == []
+    )
+
+
+def test_get_tournament_id_for_round(session: Session, league: League):
+    assert (
+        db_rounds.get_tournament_id_for_round(session, league.tournament_round_id)
+        == league.tournament_id
+    )
+    with pytest.raises(NoResultFound):
+        db_rounds.get_tournament_id_for_round(session, league.home_round_id)
+
+
+def test_get_update_delete_round(session: Session, league: League):
+    assert db_rounds.get_round(session, league.home_round_id).id == league.home_round_id
+    assert db_rounds.get_round(session, 99999) is None
+
+    updated = db_rounds.update_round(
+        session, league.home_round_id, RoundUpdate(type=RoundType.PLAYOFF)
+    )
+    assert updated.type == RoundType.PLAYOFF
+    assert db_rounds.update_round(session, 99999, RoundUpdate()) is None
+    assert db_rounds.delete_round(session, 99999) is None
+
+
+def test_hole_result_crud(session: Session, league: League):
+    existing = db_rounds.get_hole_results(session, limit=2)
+    assert len(existing) == 2
+    assert len(db_rounds.get_hole_results(session, offset=8)) == 1
+
+    created = db_rounds.create_hole_result(
+        session,
+        HoleResultCreate(
+            round_id=league.tournament_round_id,
+            hole_id=existing[0].hole_id,
+            handicap_strokes=1,
+            gross_score=5,
+            adjusted_gross_score=5,
+            net_score=4,
+        ),
+    )
+    assert db_rounds.get_hole_result(session, created.id).net_score == 4
+
+    updated = db_rounds.update_hole_result(
+        session, created.id, HoleResultUpdate(net_score=3)
+    )
+    assert updated.net_score == 3
+    assert updated.gross_score == 5  # unset fields unchanged
+    assert db_rounds.update_hole_result(session, 99999, HoleResultUpdate()) is None
+
+    assert db_rounds.delete_hole_result(session, created.id).id == created.id
+    assert db_rounds.get_hole_result(session, created.id) is None
+    assert db_rounds.delete_hole_result(session, 99999) is None
+
+
+def test_round_golfer_links(session: Session, league: League):
+    (link,) = db_rounds.get_round_golfer_links(session, league.home_round_id)
+    assert (link.golfer_id, link.playing_handicap) == (league.home_golfer_id, 4)
+
+    db_rounds.set_round_golfer_playing_handicap(session, link, 9)
+    new_link = db_rounds.replace_round_golfer(
+        session, link, league.tournament_golfer_id
+    )
+    assert (new_link.golfer_id, new_link.playing_handicap) == (
+        league.tournament_golfer_id,
+        9,
+    )
+    assert [
+        lnk.golfer_id
+        for lnk in db_rounds.get_round_golfer_links(session, league.home_round_id)
+    ] == [league.tournament_golfer_id]
+
+    # Nothing is committed
+    session.rollback()
+    session.expire_all()
+    restored = session.get(
+        RoundGolferLink, (league.home_round_id, league.home_golfer_id)
+    )
+    assert restored.playing_handicap == 4
