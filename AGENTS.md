@@ -48,6 +48,7 @@ Defines architecture, conventions, and expectations for backend development.
 - One module per aggregate (e.g. `app/database/seasons.py`); engine and session setup live in `app/database/session.py`
 - Functions take `session: Session` as the first positional argument and have explicit return types
 - Return SQLModel tables or `APLGLBaseModel` read models; return `None` for not found
+- When one call writes several records (e.g. nested upserts), raise `app.database.exceptions.NotFoundError` naming the missing record; the caller rolls back and maps it to a 404
 - Never raise `HTTPException` or import FastAPI; the caller maps results to HTTP status codes
 - Writes call `session.flush()` (and `session.refresh()` when needed), never `session.commit()`
 - The caller (router or task) owns the transaction: it calls `session.commit()` once per unit of work, then `session.refresh()` on any object it returns
