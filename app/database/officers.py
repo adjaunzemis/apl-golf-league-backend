@@ -43,3 +43,11 @@ def delete_officer(session: Session, officer_id: int) -> Officer | None:
     session.delete(officer_db)
     session.flush()
     return officer_db
+
+
+def get_officers_with_role(session: Session, year: int, role: str) -> list[Officer]:
+    return list(
+        session.exec(
+            select(Officer).where(Officer.year == year).where(Officer.role == role)
+        ).all()
+    )

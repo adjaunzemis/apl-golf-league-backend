@@ -213,3 +213,12 @@ def test_flight_writes_do_not_commit(session: Session, league: League):
     assert session.get(Flight, league.flight_id).name == "Test Flight"
     assert session.get(Flight, league.other_flight_id) is not None
     assert session.get(FlightTeamLink, (league.flight_id, league.home_team_id))
+
+
+def test_get_team_links(session: Session, league: League):
+    links = db_flights.get_team_links(session, league.flight_id)
+    assert {link.team_id for link in links} == {
+        league.home_team_id,
+        league.away_team_id,
+    }
+    assert db_flights.get_team_links(session, league.other_flight_id) == []

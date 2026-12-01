@@ -74,3 +74,10 @@ def test_writes_do_not_commit(session: Session, officers):
     session.rollback()
     assert db_officers.get_officer(session, officers[0].id).role == "Chair"
     assert db_officers.get_officer(session, officers[1].id) is not None
+
+
+def test_get_officers_with_role(session: Session, officers):
+    assert [
+        o.name for o in db_officers.get_officers_with_role(session, 2024, "Chair")
+    ] == ["Alice"]
+    assert db_officers.get_officers_with_role(session, 2023, "Chair") == []

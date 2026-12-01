@@ -96,3 +96,32 @@ def test_match_writes_do_not_commit(session: Session, league: League):
     session.rollback()
     session.expire_all()
     assert db_matches.get_match(session, league.match_id).home_score == 6.5
+
+
+def test_get_matches_for_flight(session: Session, league: League):
+    assert [
+        m.id for m in db_matches.get_matches_for_flight(session, league.flight_id)
+    ] == [league.match_id]
+    assert db_matches.get_matches_for_flight(session, league.other_flight_id) == []
+
+
+def test_find_match_between(session: Session, league: League):
+    kwargs = dict(flight_id=league.flight_id, week=3)
+    for team_id, opponent_id in (
+        (league.home_team_id, league.away_team_id),
+        (league.away_team_id, league.home_team_id),  # either team at home
+    ):
+        match = db_matches.find_match_between(
+            session, team_id=team_id, opponent_team_id=opponent_id, **kwargs
+        )
+        assert match.id == league.match_id
+    assert (
+        db_matches.find_match_between(
+            session,
+            flight_id=league.flight_id,
+            week=4,
+            team_id=league.home_team_id,
+            opponent_team_id=league.away_team_id,
+        )
+        is None
+    )

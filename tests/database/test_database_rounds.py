@@ -364,3 +364,26 @@ def test_round_golfer_links(session: Session, league: League):
         RoundGolferLink, (league.home_round_id, league.home_golfer_id)
     )
     assert restored.playing_handicap == 4
+
+
+def test_get_rounds_with_golfer_links_since(session: Session, league: League):
+    rows = db_rounds.get_rounds_with_golfer_links_since(
+        session, datetime(2024, 1, 1, tzinfo=timezone.utc)
+    )
+    assert {(rnd.id, golfer.id) for rnd, _, golfer in rows} == {
+        (league.home_round_id, league.home_golfer_id),
+        (league.away_round_id, league.away_golfer_id),
+        (league.tournament_round_id, league.tournament_golfer_id),
+    }
+    assert (
+        db_rounds.get_rounds_with_golfer_links_since(
+            session, datetime(2025, 1, 1, tzinfo=timezone.utc)
+        )
+        == []
+    )
+
+
+def test_get_hole_result_records(session: Session, league: League):
+    records = db_rounds.get_hole_result_records(session, league.home_round_id)
+    assert sorted(r.gross_score for r in records) == [3, 3, 7]
+    assert db_rounds.get_hole_result_records(session, 99999) == []

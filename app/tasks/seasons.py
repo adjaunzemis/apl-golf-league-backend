@@ -2,8 +2,9 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from loguru import logger
-from sqlmodel import Session, select
+from sqlmodel import Session
 
+from app.database import golfers as db_golfers
 from app.database import handicaps as db_handicaps
 from app.models.base import APLGLBaseModel
 from app.models.golfer import Golfer
@@ -96,7 +97,7 @@ def compile_season_statistics(*, session: Session, year: int):
     # Get all rounds played by each golfer in the given year
     rounds = {}  # TODO: assign data model or remove
     stats: dict[int, GolferSeasonStatistics] = {}
-    golfers_db = session.exec(select(Golfer)).all()
+    golfers_db = db_golfers.get_all(session)
     for golfer_db in golfers_db:
         rounds_db = get_rounds_for_golfer(
             session=session, year=year, golfer_db=golfer_db
