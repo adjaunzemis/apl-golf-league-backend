@@ -1,6 +1,7 @@
 from sqlmodel import Session
 
 from app.database import matches as db_matches
+from app.models.match import Match, MatchCreate, MatchUpdate
 from tests.league_fixture import League
 
 
@@ -43,3 +44,55 @@ def test_get_matches_for_teams_without_matches(session: Session, league: League)
         db_matches.get_matches_for_teams(session, team_ids=[league.tournament_team_id])
         == []
     )
+
+
+def test_get_match_ids(session: Session, league: League):
+    other = Match(
+        flight_id=league.flight_id,
+        week=4,
+        home_team_id=league.away_team_id,
+        away_team_id=league.home_team_id,
+    )
+    session.add(other)
+    session.commit()
+
+    assert db_matches.get_match_ids(session) == [league.match_id, other.id]
+    assert db_matches.get_match_ids(session, offset=1, limit=1) == [other.id]
+    # Pre-existing behavior: the team filter only matches the away team
+    assert db_matches.get_match_ids(session, team_id=league.away_team_id) == [
+        league.match_id
+    ]
+
+
+def test_get_match(session: Session, league: League):
+    assert db_matches.get_match(session, league.match_id).week == 3
+    assert db_matches.get_match(session, 99999) is None
+
+
+def test_create_update_delete_match(session: Session, league: League):
+    match = db_matches.create_match(
+        session,
+        MatchCreate(
+            flight_id=league.flight_id,
+            week=5,
+            home_team_id=league.home_team_id,
+            away_team_id=league.away_team_id,
+        ),
+    )
+    assert match.id is not None
+
+    updated = db_matches.update_match(session, match.id, MatchUpdate(home_score=8))
+    assert updated.home_score == 8
+    assert updated.week == 5  # unset fields unchanged
+    assert db_matches.update_match(session, 99999, MatchUpdate(week=1)) is None
+
+    assert db_matches.delete_match(session, match.id).id == match.id
+    assert db_matches.get_match(session, match.id) is None
+    assert db_matches.delete_match(session, 99999) is None
+
+
+def test_match_writes_do_not_commit(session: Session, league: League):
+    db_matches.update_match(session, league.match_id, MatchUpdate(home_score=0))
+    session.rollback()
+    session.expire_all()
+    assert db_matches.get_match(session, league.match_id).home_score == 6.5

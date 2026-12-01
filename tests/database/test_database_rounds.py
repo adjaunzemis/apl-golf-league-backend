@@ -6,6 +6,7 @@ from sqlmodel import Session
 from app.database import courses as db_courses
 from app.database import rounds as db_rounds
 from app.models.hole_result import HoleResult
+from app.models.match_round_link import MatchRoundLink
 from app.models.round import Round, RoundType, ScoringType
 from app.models.team_golfer_link import TeamRole
 from app.models.tournament_round_link import TournamentRoundLink
@@ -234,3 +235,32 @@ def test_get_hole(session: Session, league: League):
     hole = db_courses.get_holes_by_tee_id(session, league.mens_tee_id)[0]
     assert db_courses.get_hole(session, hole.id).id == hole.id
     assert db_courses.get_hole(session, 99999) is None
+
+
+def test_find_match_rounds(session: Session, league: League):
+    rounds = db_rounds.find_match_rounds(session, league.match_id)
+    assert {r.id for r in rounds} == {league.home_round_id, league.away_round_id}
+    assert db_rounds.find_match_rounds(session, 99999) == []
+
+
+def test_add_round_to_match(session: Session, league: League):
+    link = db_rounds.add_round_to_match(
+        session,
+        match_id=league.match_id,
+        round_id=league.tournament_round_id,
+        team_id=league.home_team_id,
+    )
+    assert (link.match_id, link.round_id, link.team_id) == (
+        league.match_id,
+        league.tournament_round_id,
+        league.home_team_id,
+    )
+    assert league.tournament_round_id in {
+        r.id for r in db_rounds.find_match_rounds(session, league.match_id)
+    }
+
+    session.rollback()  # not committed
+    assert (
+        session.get(MatchRoundLink, (league.match_id, league.tournament_round_id))
+        is None
+    )
