@@ -1,7 +1,7 @@
 from sqlmodel import Session
 
 from app.database import matches as db_matches
-from tests.database.conftest import League
+from tests.league_fixture import League
 
 
 def test_get_matches_by_ids(session: Session, league: League):

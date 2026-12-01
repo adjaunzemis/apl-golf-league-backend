@@ -2,7 +2,9 @@ import numpy as np
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
+from app.database import divisions as db_divisions
 from app.database import rounds as db_rounds
+from app.database.exceptions import NotFoundError
 from app.models.composite import (
     GolferTeamData,
     TournamentData,
@@ -19,6 +21,7 @@ from app.models.tee import Tee
 from app.models.tournament import (
     TeamGolferStatistics,
     Tournament,
+    TournamentCreate,
     TournamentFreeAgent,
     TournamentFreeAgentGolfer,
     TournamentInfo,
@@ -740,3 +743,53 @@ def get_tournament_team_golfers_for_teams(
         )
         for team_golfer_link, team, golfer, division, tournament in query_data
     ]
+
+
+def delete_tournament(session: Session, tournament_id: int) -> Tournament | None:
+    tournament_db = session.get(Tournament, tournament_id)
+    if tournament_db is None:
+        return None
+    session.delete(tournament_db)
+    session.flush()
+    return tournament_db
+
+
+def upsert_tournament(
+    session: Session, tournament_data: TournamentCreate
+) -> Tournament:
+    """Creates a tournament, or updates it if `tournament_data.id` is set, with its divisions.
+
+    Raises NotFoundError if the tournament or a referenced division doesn't exist.
+    """
+    if tournament_data.id is None:  # create new tournament
+        # Exclude divisions from initial validation
+        tournament_dict = tournament_data.model_dump(exclude={"divisions"})
+        tournament_db = Tournament.model_validate(tournament_dict)
+    else:  # update existing tournament
+        tournament_db = session.get(Tournament, tournament_data.id)
+        if not tournament_db:
+            raise NotFoundError(f"Tournament (id={tournament_data.id}) not found")
+        tournament_dict = tournament_data.model_dump(
+            exclude_unset=True, exclude={"divisions"}
+        )
+        for key, value in tournament_dict.items():
+            setattr(tournament_db, key, value)
+    session.add(tournament_db)
+    session.flush()
+    session.refresh(tournament_db)
+
+    if tournament_data.divisions is not None:
+        updated_divisions = []
+        for division in tournament_data.divisions:
+            division_db = db_divisions.upsert_division(session, division)
+            if division_db is None:
+                raise NotFoundError(f"Division (id={division.id}) not found")
+            updated_divisions.append(division_db)
+
+        # Update the relationship - this manages the division link table
+        tournament_db.divisions = updated_divisions
+        session.add(tournament_db)
+        session.flush()
+        session.refresh(tournament_db)
+
+    return tournament_db

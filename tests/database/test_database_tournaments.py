@@ -1,9 +1,13 @@
+import pytest
 from sqlmodel import Session
 
 from app.database import tournaments as db_tournaments
+from app.database.exceptions import NotFoundError
+from app.models.division import DivisionCreate
 from app.models.team_golfer_link import TeamRole
 from app.models.tee import TeeGender
-from tests.database.conftest import League
+from app.models.tournament import Tournament, TournamentCreate
+from tests.league_fixture import League
 
 
 def test_get_tournaments(session: Session, league: League):
@@ -101,3 +105,76 @@ def test_get_tournament_team_golfers_for_teams_excludes_flight_teams(
         session, team_ids=[league.home_team_id]
     )
     assert golfers == []
+
+
+def test_upsert_tournament_creates_with_divisions(session: Session, league: League):
+    tournament = db_tournaments.upsert_tournament(
+        session,
+        TournamentCreate(
+            name="New",
+            year=2025,
+            course_id=league.course_id,
+            divisions=[
+                DivisionCreate(
+                    name="New",
+                    gender=TeeGender.MENS,
+                    primary_tee_id=1,
+                    secondary_tee_id=2,
+                )
+            ],
+        ),
+    )
+    assert tournament.id is not None
+    assert [d.name for d in tournament.divisions] == ["New"]
+
+
+def test_upsert_tournament_updates(session: Session, league: League):
+    tournament = db_tournaments.upsert_tournament(
+        session,
+        TournamentCreate(
+            id=league.tournament_id, name="Renamed", year=2024, course_id=1
+        ),
+    )
+    assert tournament.name == "Renamed"
+
+
+def test_upsert_tournament_missing_records(session: Session, league: League):
+    with pytest.raises(NotFoundError, match=r"Tournament \(id=99999\) not found"):
+        db_tournaments.upsert_tournament(
+            session, TournamentCreate(id=99999, name="X", year=2024, course_id=1)
+        )
+    with pytest.raises(NotFoundError, match=r"Division \(id=99999\) not found"):
+        db_tournaments.upsert_tournament(
+            session,
+            TournamentCreate(
+                id=league.tournament_id,
+                name="X",
+                year=2024,
+                course_id=1,
+                divisions=[
+                    DivisionCreate(
+                        id=99999,
+                        name="New",
+                        gender=TeeGender.MENS,
+                        primary_tee_id=1,
+                        secondary_tee_id=2,
+                    )
+                ],
+            ),
+        )
+
+
+def test_delete_tournament(session: Session, league: League):
+    assert db_tournaments.delete_tournament(session, league.tournament_id) is not None
+    assert db_tournaments.get_by_id(session, league.tournament_id) is None
+    assert db_tournaments.delete_tournament(session, 99999) is None
+
+
+def test_tournament_writes_do_not_commit(session: Session, league: League):
+    db_tournaments.upsert_tournament(
+        session,
+        TournamentCreate(id=league.tournament_id, name="X", year=2024, course_id=1),
+    )
+    session.rollback()
+    session.expire_all()
+    assert session.get(Tournament, league.tournament_id).name == "Test Tournament"

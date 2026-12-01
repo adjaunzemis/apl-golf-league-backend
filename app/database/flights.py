@@ -1,6 +1,8 @@
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
+from app.database import divisions as db_divisions
+from app.database.exceptions import NotFoundError
 from app.models.composite import (
     FlightData,
     FlightTeamReadWithGolfers,
@@ -10,6 +12,7 @@ from app.models.course import Course
 from app.models.division import Division, DivisionData, FlightDivision
 from app.models.flight import (
     Flight,
+    FlightCreate,
     FlightFreeAgent,
     FlightFreeAgentGolfer,
     FlightGolfer,
@@ -661,3 +664,60 @@ def get_flight_team_golfers_for_teams(
         )
         for team_golfer_link, team, golfer, division, flight in query_data
     ]
+
+
+def delete_flight(session: Session, flight_id: int) -> Flight | None:
+    flight_db = session.get(Flight, flight_id)
+    if flight_db is None:
+        return None
+    session.delete(flight_db)
+    session.flush()
+    return flight_db
+
+
+def upsert_flight(session: Session, flight_data: FlightCreate) -> Flight:
+    """Creates a flight, or updates it if `flight_data.id` is set, with its divisions.
+
+    Raises NotFoundError if the flight or a referenced division doesn't exist.
+    """
+    if flight_data.id is None:  # create new flight
+        # Exclude divisions from initial validation
+        flight_dict = flight_data.model_dump(exclude={"divisions"})
+        flight_db = Flight.model_validate(flight_dict)
+    else:  # update existing flight
+        flight_db = session.get(Flight, flight_data.id)
+        if not flight_db:
+            raise NotFoundError(f"Flight (id={flight_data.id}) not found")
+        flight_dict = flight_data.model_dump(exclude_unset=True, exclude={"divisions"})
+        for key, value in flight_dict.items():
+            setattr(flight_db, key, value)
+    session.add(flight_db)
+    session.flush()
+    session.refresh(flight_db)
+
+    if flight_data.divisions is not None:
+        updated_divisions = []
+        for division in flight_data.divisions:
+            division_db = db_divisions.upsert_division(session, division)
+            if division_db is None:
+                raise NotFoundError(f"Division (id={division.id}) not found")
+            updated_divisions.append(division_db)
+
+        # Update the relationship - this manages the division link table
+        flight_db.divisions = updated_divisions
+        session.add(flight_db)
+        session.flush()
+        session.refresh(flight_db)
+
+    return flight_db
+
+
+def move_team_link(
+    session: Session, team_link: FlightTeamLink, flight_id: int
+) -> FlightTeamLink:
+    """Moves a team to another flight by replacing its flight link."""
+    session.delete(team_link)
+    new_link = FlightTeamLink(flight_id=flight_id, team_id=team_link.team_id)
+    session.add(new_link)
+    session.flush()
+    return new_link

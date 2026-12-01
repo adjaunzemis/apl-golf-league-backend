@@ -1,0 +1,195 @@
+"""Write paths of the tournaments router: update, delete and posting rounds."""
+
+import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
+from sqlalchemy.exc import StatementError
+from sqlmodel import Session, select
+
+from app.models.hole import Hole
+from app.models.tournament import Tournament
+from tests.league_fixture import League
+
+
+def tournament_payload(**overrides) -> dict:
+    payload = {"name": "Tournament", "year": 2024, "course_id": 1}
+    payload.update(overrides)
+    return payload
+
+
+# --- Update and delete ---------------------------------------------------------
+
+
+def test_update_tournament(league: League, session: Session, client_admin):
+    response = client_admin.put(
+        f"/tournaments/{league.tournament_id}",
+        json=tournament_payload(id=league.tournament_id, name="Renamed"),
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["name"] == "Renamed"
+
+    session.rollback()  # committed changes survive a rollback
+    session.expire_all()
+    assert session.get(Tournament, league.tournament_id).name == "Renamed"
+
+
+def test_update_tournament_not_found(client_admin: TestClient):
+    response = client_admin.put("/tournaments/99999", json=tournament_payload(id=99999))
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Tournament not found"
+
+
+def test_update_tournament_missing_division(league: League, client_admin):
+    response = client_admin.put(
+        f"/tournaments/{league.tournament_id}",
+        json=tournament_payload(
+            id=league.tournament_id,
+            divisions=[
+                {
+                    "id": 99999,
+                    "name": "Ghost",
+                    "gender": "MENS",
+                    "primary_tee_id": 1,
+                    "secondary_tee_id": 2,
+                }
+            ],
+        ),
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Division (id=99999) not found"
+
+
+def test_update_tournament_unauthorized(league: League, client_non_admin):
+    response = client_non_admin.put(
+        f"/tournaments/{league.tournament_id}",
+        json=tournament_payload(id=league.tournament_id),
+    )
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_delete_tournament(league: League, session: Session, client_admin):
+    response = client_admin.delete(f"/tournaments/{league.tournament_id}")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {"ok": True}
+    session.rollback()
+    assert session.get(Tournament, league.tournament_id) is None
+
+
+def test_delete_tournament_not_found(client_admin: TestClient):
+    response = client_admin.delete("/tournaments/99999")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+# --- Posting tournament rounds -------------------------------------------------
+
+
+def rounds_payload(session: Session, league: League, **round_overrides) -> dict:
+    holes = session.exec(select(Hole).where(Hole.tee_id == league.mens_tee_id)).all()
+    round_input = {
+        "team_id": league.tournament_team_id,
+        "golfer_ids": [league.tournament_golfer_id],
+        "golfer_playing_handicap": 5,
+        "course_id": league.course_id,
+        "track_id": league.track_id,
+        "tee_id": league.mens_tee_id,
+        "holes": [{"hole_id": h.id, "gross_score": 4} for h in holes],
+    }
+    round_input.update(round_overrides)
+    return {
+        "tournament_id": league.tournament_id,
+        "date_played": "2024-07-01T00:00:00Z",
+        "rounds": [round_input],
+    }
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=StatementError,
+    reason=(
+        "Pre-existing bug since sqlmodel 0.0.50 (#241): the new round's "
+        "date_updated is a naive datetime.today(), which SQLModel rejects."
+    ),
+)
+def test_post_tournament_rounds(league: League, session: Session, client_admin):
+    response = client_admin.post(
+        "/tournaments/rounds", json=rounds_payload(session, league)
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_post_tournament_rounds_tournament_not_found(
+    league: League, session: Session, client_admin
+):
+    payload = rounds_payload(session, league)
+    payload["tournament_id"] = 99999
+    response = client_admin.post("/tournaments/rounds", json=payload)
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Tournament (id=99999) not found"
+
+
+def test_post_tournament_rounds_locked(league: League, session: Session, client_admin):
+    tournament = session.get(Tournament, league.tournament_id)
+    tournament.locked = True
+    session.add(tournament)
+    session.commit()
+
+    response = client_admin.post(
+        "/tournaments/rounds", json=rounds_payload(session, league)
+    )
+    assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
+    assert response.json()["detail"] == "Tournament 'Test Tournament (2024)' is locked"
+
+
+@pytest.mark.parametrize(
+    "override, detail",
+    [
+        ({"golfer_ids": [99999]}, "Golfer (id=99999) not found"),
+        ({"team_id": 99999}, "Team (id=99999) not found"),
+        ({"tee_id": 99999}, "Tee (id=99999) not found"),
+    ],
+)
+def test_post_tournament_rounds_missing_records(
+    league: League, session: Session, client_admin, override: dict, detail: str
+):
+    response = client_admin.post(
+        "/tournaments/rounds", json=rounds_payload(session, league, **override)
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == detail
+
+
+def test_post_tournament_rounds_skips_existing_round(
+    league: League, session: Session, client_admin
+):
+    # The tournament golfer already has a round on the ladies tee for this
+    # tournament, so no new round is created and nothing is written.
+    payload = rounds_payload(session, league, tee_id=league.ladies_tee_id)
+    response = client_admin.post("/tournaments/rounds", json=payload)
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == []
+
+
+def test_update_tournament_saves_nothing_when_division_missing(
+    league: League, session: Session, client_admin
+):
+    response = client_admin.put(
+        f"/tournaments/{league.tournament_id}",
+        json=tournament_payload(
+            id=league.tournament_id,
+            name="Should not be saved",
+            divisions=[
+                {
+                    "id": 99999,
+                    "name": "Ghost",
+                    "gender": "MENS",
+                    "primary_tee_id": 1,
+                    "secondary_tee_id": 2,
+                }
+            ],
+        ),
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    session.rollback()
+    session.expire_all()
+    assert session.get(Tournament, league.tournament_id).name == "Test Tournament"

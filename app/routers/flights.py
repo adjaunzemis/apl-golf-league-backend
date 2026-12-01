@@ -4,19 +4,17 @@ from http import HTTPStatus
 from fastapi import APIRouter, Depends, Path, Query, status
 from fastapi.exceptions import HTTPException
 from loguru import logger
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from app.database import divisions as db_divisions
 from app.database import flights as db_flights
 from app.database import matches as db_matches
 from app.database import teams as db_teams
+from app.database.exceptions import NotFoundError
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.composite import FlightData
-from app.models.flight import Flight, FlightCreate, FlightInfo, FlightRead
-from app.models.flight_team_link import FlightTeamLink
+from app.models.flight import FlightCreate, FlightInfo, FlightRead
 from app.models.match import MatchSummary
-from app.models.team_golfer_link import TeamGolferLink
 from app.models.user import User
 from app.tasks.matches import initialize_matches_for_flight
 
@@ -89,7 +87,7 @@ async def create_flight(
 
     # TODO: Validate flight data (e.g. division tees against flight home-course tees)
 
-    return upsert_flight(session=session, flight_data=flight)
+    return save_flight(session=session, flight_data=flight)
 
 
 @router.put("/{flight_id}", response_model=FlightRead)
@@ -106,13 +104,13 @@ async def update_flight(
             detail="User not authorized to update flights",
         )
 
-    flight_db = session.get(Flight, flight_id)
+    flight_db = db_flights.get_by_id(session, flight_id)
     if not flight_db:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Flight not found")
 
     # TODO: Validate flight data (e.g. division tees against flight home-course tees)
 
-    return upsert_flight(session=session, flight_data=flight)
+    return save_flight(session=session, flight_data=flight)
 
 
 @router.delete("/{flight_id}")
@@ -127,52 +125,23 @@ async def delete_flight(
             status_code=HTTPStatus.UNAUTHORIZED,
             detail="User not authorized to delete flights",
         )
-    flight_db = session.get(Flight, flight_id)
+    flight_db = db_flights.delete_flight(session, flight_id)
     if not flight_db:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Flight not found")
-    session.delete(flight_db)
     session.commit()
     # TODO: Delete linked resources (divisions, teams, etc.)
     return {"ok": True}
 
 
-def upsert_flight(*, session: Session, flight_data: FlightCreate) -> FlightRead:
-    """Updates/inserts a flight data record."""
-    if flight_data.id is None:  # create new flight
-        # Exclude divisions from initial validation
-        flight_dict = flight_data.model_dump(exclude={"divisions"})
-        flight_db = Flight.model_validate(flight_dict)
-    else:  # update existing flight
-        flight_db = session.get(Flight, flight_data.id)
-        if not flight_db:
-            raise HTTPException(
-                status_code=HTTPStatus.NOT_FOUND,
-                detail=f"Flight (id={flight_data.id}) not found",
-            )
-        flight_dict = flight_data.model_dump(exclude_unset=True, exclude={"divisions"})
-        for key, value in flight_dict.items():
-            setattr(flight_db, key, value)
-    session.add(flight_db)
+def save_flight(*, session: Session, flight_data: FlightCreate) -> FlightRead:
+    """Creates or updates a flight with its divisions, committing once."""
+    try:
+        flight_db = db_flights.upsert_flight(session, flight_data)
+    except NotFoundError as e:
+        session.rollback()
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
     session.commit()
     session.refresh(flight_db)
-
-    if flight_data.divisions is not None:
-        updated_divisions = []
-        for division in flight_data.divisions:
-            division_db = db_divisions.upsert_division(session, division)
-            if division_db is None:
-                raise HTTPException(
-                    status_code=HTTPStatus.NOT_FOUND,
-                    detail=f"Division (id={division.id}) not found",
-                )
-            updated_divisions.append(division_db)
-
-        # Update the relationship - this will automatically manage FlightDivisionLink table
-        flight_db.divisions = updated_divisions
-        session.add(flight_db)
-        session.commit()
-        session.refresh(flight_db)
-
     return flight_db
 
 
@@ -303,12 +272,9 @@ async def move_team(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unable to link team id={team_db.id} to a flight",
         )
-    session.delete(ftl_db)
-    session.add(FlightTeamLink(flight_id=new_flight_db.id, team_id=team_db.id))
+    db_flights.move_team_link(session, ftl_db, new_flight_db.id)
 
-    tgls_db = session.exec(
-        select(TeamGolferLink).where(TeamGolferLink.team_id == request.team_id)
-    ).all()
+    tgls_db = db_teams.get_golfer_links(session, request.team_id)
 
     new_flight_divisions = {
         division_db.name: division_db
@@ -337,16 +303,7 @@ async def move_team(
                 detail=f"Unable to find division with name={golfer_db.division_name} in flight id={request.flight_id}",
             )
 
-        session.add(
-            TeamGolferLink(
-                team_id=team_db.id,
-                golfer_id=tgl_db.golfer_id,
-                role=tgl_db.role,
-                division_id=new_division_db.id,
-            )
-        )
-
-        session.delete(tgl_db)
+        db_teams.replace_golfer_link_division(session, tgl_db, new_division_db.id)
 
     session.commit()
     session.refresh(team_db)

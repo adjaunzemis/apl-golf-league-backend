@@ -6,6 +6,7 @@ from sqlmodel.pool import StaticPool
 from app.api import app
 from app.dependencies import get_current_user, get_sql_db_session
 from app.models.user import User
+from tests.league_fixture import league  # noqa: F401 (shared fixture)
 
 
 @pytest.fixture(name="session")

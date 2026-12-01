@@ -1,9 +1,16 @@
+from datetime import datetime, timezone
+
+import pytest
 from sqlmodel import Session
 
 from app.database import flights as db_flights
+from app.database.exceptions import NotFoundError
+from app.models.division import DivisionCreate
+from app.models.flight import Flight, FlightCreate
+from app.models.flight_team_link import FlightTeamLink
 from app.models.team_golfer_link import TeamRole
 from app.models.tee import TeeGender
-from tests.database.conftest import League
+from tests.league_fixture import League
 
 
 def test_get_flights(session: Session, league: League):
@@ -119,3 +126,90 @@ def test_get_flight_team_golfers_for_teams_excludes_tournament_teams(
         session, team_ids=[league.tournament_team_id]
     )
     assert golfers == []
+
+
+def flight_create(**overrides) -> FlightCreate:
+    fields = dict(
+        name="New Flight",
+        year=2025,
+        secretary="Sec",
+        signup_start_date=datetime(2025, 3, 1, tzinfo=timezone.utc),
+        signup_stop_date=datetime(2025, 4, 1, tzinfo=timezone.utc),
+        start_date=datetime(2025, 5, 1, tzinfo=timezone.utc),
+        weeks=10,
+    )
+    fields.update(overrides)
+    return FlightCreate(**fields)
+
+
+def test_upsert_flight_creates_with_divisions(session: Session, league: League):
+    flight = db_flights.upsert_flight(
+        session,
+        flight_create(
+            divisions=[
+                DivisionCreate(
+                    name="New",
+                    gender=TeeGender.MENS,
+                    primary_tee_id=1,
+                    secondary_tee_id=2,
+                )
+            ]
+        ),
+    )
+    assert flight.id is not None
+    assert [d.name for d in flight.divisions] == ["New"]
+
+
+def test_upsert_flight_updates(session: Session, league: League):
+    flight = db_flights.upsert_flight(
+        session, flight_create(id=league.flight_id, name="Renamed")
+    )
+    assert flight.id == league.flight_id
+    assert flight.name == "Renamed"
+    assert [d.id for d in flight.divisions] == [league.flight_division_id]
+
+
+def test_upsert_flight_missing_records(session: Session, league: League):
+    with pytest.raises(NotFoundError, match=r"Flight \(id=99999\) not found"):
+        db_flights.upsert_flight(session, flight_create(id=99999))
+    with pytest.raises(NotFoundError, match=r"Division \(id=99999\) not found"):
+        db_flights.upsert_flight(
+            session,
+            flight_create(
+                id=league.flight_id,
+                divisions=[
+                    DivisionCreate(
+                        id=99999,
+                        name="New",
+                        gender=TeeGender.MENS,
+                        primary_tee_id=1,
+                        secondary_tee_id=2,
+                    )
+                ],
+            ),
+        )
+
+
+def test_delete_flight(session: Session, league: League):
+    assert db_flights.delete_flight(session, league.other_flight_id) is not None
+    assert db_flights.get_by_id(session, league.other_flight_id) is None
+    assert db_flights.delete_flight(session, 99999) is None
+
+
+def test_move_team_link(session: Session, league: League):
+    link = db_flights.get_team_link(session, league.home_team_id)
+    new_link = db_flights.move_team_link(session, link, league.other_flight_id)
+    assert new_link.flight_id == league.other_flight_id
+    assert db_flights.get_team_link(session, league.home_team_id).flight_id == (
+        league.other_flight_id
+    )
+
+
+def test_flight_writes_do_not_commit(session: Session, league: League):
+    db_flights.upsert_flight(session, flight_create(id=league.flight_id, name="X"))
+    db_flights.delete_flight(session, league.other_flight_id)
+    session.rollback()
+    session.expire_all()
+    assert session.get(Flight, league.flight_id).name == "Test Flight"
+    assert session.get(Flight, league.other_flight_id) is not None
+    assert session.get(FlightTeamLink, (league.flight_id, league.home_team_id))
