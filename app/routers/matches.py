@@ -7,6 +7,7 @@ from pydantic import model_validator
 from sqlmodel import Session, select
 
 from app.database import flights as db_flights
+from app.database import matches as db_matches
 from app.database import teams as db_teams
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
@@ -25,7 +26,6 @@ from app.models.match import (
     MatchValidationResponse,
 )
 from app.models.match_round_link import MatchRoundLink
-from app.models.query_helpers import get_matches
 from app.models.round import Round, RoundType, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.team import Team
@@ -96,7 +96,7 @@ async def read_matches(
     # Return count of relevant matches from database and match data list
     return MatchDataWithCount(
         num_matches=len(match_ids),
-        matches=get_matches(session=session, match_ids=match_ids),
+        matches=db_matches.get_matches_by_ids(session=session, match_ids=match_ids),
     )
 
 
@@ -147,7 +147,7 @@ async def create_match(
 
 @router.get("/{match_id}", response_model=MatchData)
 async def read_match(*, session: Session = Depends(get_sql_db_session), match_id: int):
-    match_db = get_matches(session=session, match_ids=(match_id,))
+    match_db = db_matches.get_matches_by_ids(session=session, match_ids=(match_id,))
     if (not match_db) or (len(match_db) != 1):
         raise HTTPException(status_code=404, detail="Match not found")
     return match_db[0]
@@ -337,7 +337,9 @@ async def post_match_rounds(
     session.add(match_db)
     session.commit()
 
-    return get_matches(session=session, match_ids=(match_input.match_id,))[0]
+    return db_matches.get_matches_by_ids(
+        session=session, match_ids=(match_input.match_id,)
+    )[0]
 
 
 # TODO: Add route to get hole-by-hole team handicaps

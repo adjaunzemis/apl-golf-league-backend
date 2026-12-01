@@ -17,7 +17,6 @@ from app.models.hole_result import (
     HoleResultSubmissionResponse,
     HoleResultUpdate,
 )
-from app.models.query_helpers import get_flight_rounds, get_tournament_rounds
 from app.models.round import (
     Round,
     RoundCreate,
@@ -76,7 +75,7 @@ async def read_rounds(
     else:  # no extra limitations
         round_query_data = session.exec(select(Round.id, Round.type)).all()
     # Return round data list
-    round_data = get_flight_rounds(
+    round_data = db_rounds.get_flight_rounds(
         session=session,
         round_ids=(
             round_id
@@ -94,7 +93,7 @@ async def read_rounds(
                 )
                 .where(TournamentRoundLink.round_id == round_id)
             ).one()
-            round_data += get_tournament_rounds(
+            round_data += db_rounds.get_tournament_rounds(
                 session=session,
                 tournament_id=tournament_id,
                 round_ids=(round_id,),

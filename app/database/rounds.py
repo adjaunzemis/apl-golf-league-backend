@@ -1,11 +1,19 @@
 from sqlmodel import Session, asc, select
 
 from app.database import courses as db_courses
+from app.models.course import Course
 from app.models.golfer import Golfer
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult, HoleResultData
+from app.models.match_round_link import MatchRoundLink
 from app.models.round import Round, RoundResults
 from app.models.round_golfer_link import RoundGolferLink
+from app.models.team import Team
+from app.models.team_golfer_link import TeamGolferLink
+from app.models.tee import Tee
+from app.models.tournament_round_link import TournamentRoundLink
+from app.models.tournament_team_link import TournamentTeamLink
+from app.models.track import Track
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from app.utilities.handicap_system import HandicapSystem
 
@@ -175,3 +183,224 @@ def get_round_results_by_id(
             )
 
     return round_results
+
+
+def get_flight_rounds(session: Session, round_ids: list[int]) -> list[RoundResults]:
+    """
+    Retrieves round data for the given flight-play rounds, including results.
+
+    Parameters
+    ----------
+    session : Session
+        database session
+    round_ids : list of integers
+        round identifiers
+
+    Returns
+    -------
+    round_data : list of RoundResults
+        round results for the given rounds
+
+    """
+    round_query_data = session.exec(
+        select(Round, MatchRoundLink, RoundGolferLink, Golfer, Course, Track, Tee, Team)
+        .join(MatchRoundLink, onclause=MatchRoundLink.round_id == Round.id)
+        .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
+        .join(Tee)
+        .join(Track)
+        .join(Course)
+        .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
+        .join(Team, onclause=Team.id == MatchRoundLink.team_id)
+        .where(Round.id.in_(round_ids))
+    )
+    round_data = [
+        RoundResults(
+            round_id=round.id,
+            match_id=match_round_link.match_id,
+            team_id=team.id,
+            round_type=round.type,
+            date_played=round.date_played,
+            date_updated=round.date_updated,
+            golfer_id=round_golfer_link.golfer_id,
+            golfer_name=golfer.name,
+            golfer_playing_handicap=round_golfer_link.playing_handicap,
+            team_name=team.name,
+            course_id=course.id,
+            course_name=course.name,
+            track_id=track.id,
+            track_name=track.name,
+            tee_id=tee.id,
+            tee_name=tee.name,
+            tee_gender=tee.gender,
+            tee_par=tee.par,
+            tee_rating=tee.rating,
+            tee_slope=tee.slope,
+            tee_color=tee.color if tee.color else "none",
+        )
+        for round, match_round_link, round_golfer_link, golfer, course, track, tee, team in round_query_data
+    ]
+
+    # Query hole data for selected rounds
+    hole_result_data = get_hole_results_for_rounds(
+        session=session, round_ids=[r.round_id for r in round_data]
+    )
+
+    # Add hole data to round data and return
+    ahs = APLLegacyHandicapSystem()
+    for r in round_data:
+        r.holes = [h for h in hole_result_data if h.round_id == r.round_id]
+        r.tee_par = sum([h.par for h in r.holes])
+        r.gross_score = sum([h.gross_score for h in r.holes])
+        r.adjusted_gross_score = sum([h.adjusted_gross_score for h in r.holes])
+        r.net_score = sum([h.net_score for h in r.holes])
+        r.score_differential = ahs.compute_score_differential(
+            r.tee_rating, r.tee_slope, r.adjusted_gross_score
+        )
+    return round_data
+
+
+def get_rounds_for_matches(
+    session: Session, match_ids: list[int]
+) -> list[RoundResults]:
+    """
+    Retrieves round data for the given matches.
+
+    Parameters
+    ----------
+    session : Session
+        database session
+    match_ids : list of integers
+        match identifiers
+
+    Returns
+    -------
+    round_data : list of RoundResults
+        rounds played for the given matches
+
+    """
+    round_ids = session.exec(
+        select(Round.id)
+        .join(MatchRoundLink, onclause=MatchRoundLink.round_id == Round.id)
+        .where(MatchRoundLink.match_id.in_(match_ids))
+    ).all()
+    return get_flight_rounds(session=session, round_ids=round_ids)
+
+
+def get_tournament_rounds(
+    session: Session,
+    tournament_id: int,
+    round_ids: list[int],
+    golfer_id: int | None = None,
+) -> list[RoundResults]:
+    """
+    Retrieves round data for the given tournament-play rounds, including results.
+
+    Parameters
+    ----------
+    session : Session
+        database session
+    tournament_id : integer
+        tournament identifier
+    round_ids : list of integers
+        round identifiers
+    golfer_id : int, optional
+        golfer identifier
+
+    Returns
+    -------
+    round_data : list of RoundResults
+        round results for the given rounds
+
+    """
+    query = (
+        select(Round, RoundGolferLink, Golfer, TeamGolferLink, Team, Course, Track, Tee)
+        .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
+        .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
+        .join(TeamGolferLink, onclause=TeamGolferLink.golfer_id == Golfer.id)
+        .join(Team, onclause=Team.id == TeamGolferLink.team_id)
+        .join(TournamentTeamLink, onclause=TournamentTeamLink.team_id == Team.id)
+        .join(TournamentRoundLink, onclause=TournamentRoundLink.round_id == Round.id)
+        .join(Tee)
+        .join(Track)
+        .join(Course)
+        .where(Round.id.in_(round_ids))
+        .where(TournamentTeamLink.tournament_id == tournament_id)
+    )
+    if golfer_id is not None:
+        query = query.where(RoundGolferLink.golfer_id == golfer_id)
+
+    round_query_data = session.exec(query).all()
+    round_data = [
+        RoundResults(
+            round_id=round.id,
+            match_id=None,  # TODO: remove match_id from RoundResults
+            team_id=team.id,
+            round_type=round.type,
+            date_played=round.date_played,
+            date_updated=round.date_updated,
+            golfer_id=round_golfer_link.golfer_id,
+            golfer_name=golfer.name,
+            golfer_playing_handicap=round_golfer_link.playing_handicap,
+            role=team_golfer_link.role,
+            team_name=team.name,
+            course_id=course.id,
+            course_name=course.name,
+            track_id=track.id,
+            track_name=track.name,
+            tee_id=tee.id,
+            tee_name=tee.name,
+            tee_gender=tee.gender,
+            tee_par=tee.par,
+            tee_rating=tee.rating,
+            tee_slope=tee.slope,
+            tee_color=tee.color if tee.color else "none",
+        )
+        for round, round_golfer_link, golfer, team_golfer_link, team, course, track, tee in round_query_data
+    ]
+
+    # Query hole data for selected rounds
+    hole_result_data = get_hole_results_for_rounds(
+        session=session, round_ids=[r.round_id for r in round_data]
+    )
+
+    # Add hole data to round data and return
+    ahs = APLLegacyHandicapSystem()
+    for r in round_data:
+        r.holes = [h for h in hole_result_data if h.round_id == r.round_id]
+        r.tee_par = sum([h.par for h in r.holes])
+        r.gross_score = sum([h.gross_score for h in r.holes])
+        r.adjusted_gross_score = sum([h.adjusted_gross_score for h in r.holes])
+        r.net_score = sum([h.net_score for h in r.holes])
+        r.score_differential = ahs.compute_score_differential(
+            r.tee_rating, r.tee_slope, r.adjusted_gross_score
+        )
+    return round_data
+
+
+def get_rounds_for_tournament(
+    session: Session, tournament_id: int
+) -> list[RoundResults]:
+    """
+    Retrieves round data for the given tournament.
+
+    Parameters
+    ----------
+    session : Session
+        database session
+    tournament_id : integer
+        tournament identifier
+
+    Returns
+    -------
+    round_data : list of RoundResults
+        rounds played for the given tournament
+
+    """
+    round_ids = session.exec(
+        select(Round.id)
+        .join(TournamentRoundLink, onclause=TournamentRoundLink.round_id == Round.id)
+        .where(TournamentRoundLink.tournament_id == tournament_id)
+    ).all()
+    return get_tournament_rounds(
+        session=session, tournament_id=tournament_id, round_ids=round_ids
+    )

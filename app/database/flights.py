@@ -1,8 +1,13 @@
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
+from app.models.composite import (
+    FlightData,
+    FlightTeamReadWithGolfers,
+    GolferTeamData,
+)
 from app.models.course import Course
-from app.models.division import Division, FlightDivision
+from app.models.division import Division, DivisionData, FlightDivision
 from app.models.flight import (
     Flight,
     FlightFreeAgent,
@@ -423,3 +428,236 @@ def get_team_link(session: Session, team_id: int) -> FlightTeamLink | None:
     return session.exec(
         select(FlightTeamLink).where(FlightTeamLink.team_id == team_id)
     ).one_or_none()
+
+
+def get_flights(session: Session, flight_ids: list[int]) -> list[FlightData]:
+    """
+    Retrieves flight data from database.
+
+    Parameters
+    ----------
+    session : Session
+        database session
+    flight_ids : list of integers
+        flight identifiers
+
+    Returns
+    -------
+    flight_data : list of FlightData
+        flight data from database
+
+    """
+    # flight_query_data = session.exec(select(Flight, Course).join(Course).where(Flight.id.in_(flight_ids)).order_by(Flight.year))
+    flights_db = session.exec(
+        select(Flight).where(Flight.id.in_(flight_ids)).order_by(Flight.year)
+    ).all()
+    courses_db = session.exec(
+        select(Course).where(
+            Course.id.in_([flight_db.course_id for flight_db in flights_db])
+        )
+    ).all()
+    flight_courses_db: list[Course] = []
+    for flight_db in flights_db:
+        flight_courses_db.append(
+            [
+                course_db
+                for course_db in courses_db
+                if course_db.id == flight_db.course_id
+            ][0]
+            if flight_db.course_id
+            else None
+        )
+    return [
+        FlightData(
+            id=flight.id,
+            year=flight.year,
+            name=flight.name,
+            logo_url=flight.logo_url,
+            secretary=flight.secretary,
+            secretary_email=flight.secretary_email,
+            secretary_phone=flight.secretary_phone,
+            signup_start_date=(
+                flight.signup_start_date.astimezone().replace(microsecond=0).isoformat()
+                if flight.signup_start_date
+                else None
+            ),
+            signup_stop_date=(
+                flight.signup_stop_date.astimezone().replace(microsecond=0).isoformat()
+                if flight.signup_stop_date
+                else None
+            ),
+            start_date=(
+                flight.start_date.astimezone().replace(microsecond=0).isoformat()
+                if flight.start_date
+                else None
+            ),
+            weeks=flight.weeks,
+            tee_times=flight.tee_times,
+            locked=flight.locked,
+            course_id=flight_courses_db[idx].id if flight_courses_db[idx] else None,
+            course=flight_courses_db[idx].name if flight_courses_db[idx] else None,
+        )
+        for idx, flight in enumerate(flights_db)
+    ]
+
+
+def get_divisions_in_flights(
+    session: Session, flight_ids: list[int]
+) -> list[DivisionData]:
+    """
+    Retrieves division data for all divisions in the given flights.
+
+    Parameters
+    ----------
+    session : Session
+        database session
+    flight_ids : list of integers
+        flight identifiers
+
+    Returns
+    -------
+    division_data : list of DivisionData
+        division data for division in the given flights
+
+    """
+    primary_track = aliased(Track)
+    primary_tee = aliased(Tee)
+    secondary_track = aliased(Track)
+    secondary_tee = aliased(Tee)
+    division_query_data = session.exec(
+        select(
+            Division,
+            FlightDivisionLink,
+            primary_tee,
+            primary_track,
+            secondary_tee,
+            secondary_track,
+        )
+        .join(
+            FlightDivisionLink, onclause=FlightDivisionLink.division_id == Division.id
+        )
+        .join(primary_tee, onclause=Division.primary_tee_id == primary_tee.id)
+        .join(primary_track, onclause=primary_tee.track_id == primary_track.id)
+        .join(secondary_tee, onclause=Division.secondary_tee_id == secondary_tee.id)
+        .join(secondary_track, onclause=secondary_tee.track_id == secondary_track.id)
+        .where(FlightDivisionLink.flight_id.in_(flight_ids))
+    )
+    return [
+        DivisionData(
+            id=division.id,
+            flight_id=flight_division_link.flight_id,
+            name=division.name,
+            gender=division.gender,
+            primary_track_id=primary_track_db.id,
+            primary_track_name=primary_track_db.name,
+            primary_tee_id=primary_tee_db.id,
+            primary_tee_name=primary_tee_db.name,
+            primary_tee_par=primary_tee_db.par,
+            primary_tee_rating=primary_tee_db.rating,
+            primary_tee_slope=primary_tee_db.slope,
+            secondary_track_id=secondary_track_db.id,
+            secondary_track_name=secondary_track_db.name,
+            secondary_tee_id=secondary_tee_db.id,
+            secondary_tee_name=secondary_tee_db.name,
+            secondary_tee_par=secondary_tee_db.par,
+            secondary_tee_rating=secondary_tee_db.rating,
+            secondary_tee_slope=secondary_tee_db.slope,
+        )
+        for division, flight_division_link, primary_tee_db, primary_track_db, secondary_tee_db, secondary_track_db in division_query_data
+    ]
+
+
+def get_teams_in_flights(
+    session: Session, flight_ids: list[int]
+) -> list[FlightTeamReadWithGolfers]:
+    """
+    Retrieves team data for all teams in the given flights.
+
+    Parameters
+    ----------
+    session : Session
+        database session
+    flight_ids : list of integers
+        flight identifiers
+
+    Returns
+    -------
+    team_data : list of TeamReadWithData
+        teams in the given flights
+
+    """
+    team_query_data = session.exec(
+        select(Team.id, Team.name, Flight)
+        .join(FlightTeamLink, onclause=FlightTeamLink.team_id == Team.id)
+        .join(Flight, onclause=Flight.id == FlightTeamLink.flight_id)
+        .where(Flight.id.in_(flight_ids))
+    ).all()
+    team_golfers = get_flight_team_golfers_for_teams(
+        session=session,
+        team_ids=(team_id for team_id, team_name, flight in team_query_data),
+    )
+    return [
+        FlightTeamReadWithGolfers(
+            id=team_id,
+            flight_id=flight.id,
+            name=team_name,
+            golfers=[golfer for golfer in team_golfers if golfer.team_id == team_id],
+        )
+        for team_id, team_name, flight in team_query_data
+    ]
+
+
+def get_flight_team_golfers_for_teams(
+    session: Session, team_ids: list[int]
+) -> list[GolferTeamData]:
+    """
+    Retrieves team golfer data for the given teams.
+
+    Parameters
+    ----------
+    session : Session
+        database session
+    team_ids : list of integers
+        team identifiers
+
+    Returns
+    -------
+    team_golfer_data : list of TeamGolferData
+        team golfer data for golfers on the given teams
+
+    """
+    query_data = session.exec(
+        select(TeamGolferLink, Team, Golfer, Division, Flight)
+        .join(Team, onclause=TeamGolferLink.team_id == Team.id)
+        .join(Golfer, onclause=TeamGolferLink.golfer_id == Golfer.id)
+        .join(Division, onclause=TeamGolferLink.division_id == Division.id)
+        .join(
+            FlightDivisionLink, onclause=FlightDivisionLink.division_id == Division.id
+        )
+        .join(Flight, onclause=FlightDivisionLink.flight_id == Flight.id)
+        .where(TeamGolferLink.team_id.in_(team_ids))
+    )
+    return [
+        GolferTeamData(
+            team_id=team_golfer_link.team_id,
+            golfer_id=golfer.id,
+            golfer_name=golfer.name,
+            golfer_email=golfer.email,
+            flight_id=flight.id,
+            flight_name=flight.name,
+            division_id=division.id,
+            division_name=division.name,
+            team_name=team.name,
+            role=team_golfer_link.role,
+            year=flight.year,
+            handicap_index=golfer.handicap_index,
+            handicap_index_updated=(
+                golfer.handicap_index_updated.astimezone()
+                .replace(microsecond=0)
+                .isoformat()
+                if golfer.handicap_index_updated
+                else None
+            ),
+        )
+        for team_golfer_link, team, golfer, division, flight in query_data
+    ]
