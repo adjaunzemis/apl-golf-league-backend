@@ -44,6 +44,15 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = "."
 
+# Used when pytest runs with --cov (as CI does). `source` makes files no test
+# imports count at 0% instead of being left out of the total.
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+
 [tool.ruff]
 target-version = "py313"
 

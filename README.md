@@ -1,5 +1,9 @@
 # APL Golf League Backend
 
+[![Code Quality](https://github.com/adjaunzemis/apl-golf-league-backend/actions/workflows/code-quality.yml/badge.svg?branch=main)](https://github.com/adjaunzemis/apl-golf-league-backend/actions/workflows/code-quality.yml?query=branch%3Amain)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadjaunzemis%2Fapl-golf-league-backend%2Fbadges%2Fcoverage.json)](https://github.com/adjaunzemis/apl-golf-league-backend/actions/workflows/code-quality.yml?query=branch%3Amain)
+[![Branch Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadjaunzemis%2Fapl-golf-league-backend%2Fbadges%2Fbranches.json)](https://github.com/adjaunzemis/apl-golf-league-backend/actions/workflows/code-quality.yml?query=branch%3Amain)
+
 The backend server for the APL Golf League website, containing the relevant databases and APIs.
 
 ## Development
@@ -12,6 +16,10 @@ source .venv/bin/activate # on unix-based systems, or
 .venv/Scripts/activate # on Windows
 uv sync --dev
 ```
+
+## Tests
+
+Run `uv run pytest tests` for the test suite, or `uv run pytest tests --cov --cov-report=html` for a coverage report in `htmlcov/`. Coverage counts every file under `app/`, including ones no test imports, and measures both lines and branches.
 
 ## Deployment
 

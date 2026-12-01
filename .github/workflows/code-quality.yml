@@ -1,0 +1,153 @@
+name: Code Quality
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: "pyproject.toml"
+
+      - uses: pre-commit/action@v3.0.1
+
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: "pyproject.toml"
+
+      - name: Synchronize project
+        run: uv sync --dev
+
+      # Coverage settings (source, branch) live in pyproject.toml.
+      - name: Run tests with coverage
+        run: >-
+          uv run pytest tests --cov
+          --cov-report=term
+          --cov-report=xml
+          --cov-report=json
+          --cov-report=html
+
+      - name: Generate Code Coverage Summary Report
+        uses: irongut/CodeCoverageSummary@v1.3.0
+        with:
+          filename: coverage.xml
+          badge: true
+          format: markdown
+          hide_branch_rate: false
+          hide_complexity: true
+          indicators: true
+          output: both
+
+      # CodeCoverageSummary writes code-coverage-results.md.
+      - name: Add Coverage PR Comment
+        uses: marocchino/sticky-pull-request-comment@v3
+        if: github.event_name == 'pull_request' && hashFiles('code-coverage-results.md') != ''
+        with:
+          header: code-coverage
+          path: ./code-coverage-results.md
+          recreate: true
+
+      - name: Add Coverage to Job Summary
+        run: cat code-coverage-results.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload HTML Coverage Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: code-coverage-report
+          path: htmlcov/
+
+      - name: Upload Coverage Summary
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-summary
+          path: coverage.json
+
+  # Publishes shields.io endpoint files (line and branch coverage) to the orphan
+  # `badges` branch, which the README badges read. Only main pushes update it;
+  # PRs never write.
+  coverage-badge:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download Coverage Summary
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-summary
+          path: ${{ runner.temp }}/coverage
+
+      - name: Write Badge JSON
+        shell: python3 {0}
+        run: |
+          import json, os
+
+          tmp = os.environ["RUNNER_TEMP"]
+          with open(os.path.join(tmp, "coverage", "coverage.json")) as f:
+              totals = json.load(f)["totals"]
+
+          def badge(label, covered, total):
+              pct = 100.0 * covered / total if total else 100.0
+              color = (
+                  "brightgreen" if pct >= 80 else
+                  "green" if pct >= 60 else
+                  "yellow" if pct >= 40 else
+                  "orange" if pct >= 20 else
+                  "red"
+              )
+              return {"schemaVersion": 1, "label": label, "message": f"{pct:.1f}%", "color": color}
+
+          badges = {
+              "coverage.json": badge("coverage", totals["covered_lines"], totals["num_statements"]),
+              "branches.json": badge("branches", totals["covered_branches"], totals["num_branches"]),
+          }
+          for name, data in badges.items():
+              with open(os.path.join(tmp, name), "w") as f:
+                  f.write(json.dumps(data) + "\n")
+              print(name, data)
+
+      - name: Push to badges Branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --depth=1 origin badges; then
+            git switch -c badges FETCH_HEAD
+          else
+            git switch --orphan badges
+          fi
+          git rm -rf --quiet --ignore-unmatch .
+          cp "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/branches.json" .
+          git add coverage.json branches.json
+          if git diff --cached --quiet; then
+            echo "Coverage unchanged."
+          else
+            git commit -m "Update coverage badges for ${GITHUB_SHA::7}"
+            git push origin badges
+          fi
