@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 from rapidfuzz import fuzz
 from sqlmodel import Session, select
@@ -333,16 +333,8 @@ def get_golfer_year_joined(session: Session, golfer_id: int) -> int | None:
 def get_golfers(
     session: Session,
     golfer_ids: list[int],
-    min_date: datetime = datetime(
-        datetime.now(timezone.utc).year - 2, 1, 1, tzinfo=timezone.utc
-    ),
-    max_date: datetime = datetime(
-        datetime.now(timezone.utc).year,
-        datetime.now(timezone.utc).month,
-        datetime.now(timezone.utc).day,
-        tzinfo=timezone.utc,
-    )
-    + timedelta(days=1),
+    min_date: datetime,
+    max_date: datetime,
     include_scoring_record: bool = False,
     use_legacy_handicapping: bool = False,
 ) -> list[GolferData]:

@@ -28,6 +28,7 @@ from app.models.user import User
 from app.tasks.handicaps import get_handicap_index_data, update_golfer_handicaps
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
+from app.utilities.dates import default_handicap_window
 
 router = APIRouter(prefix="/handicaps", tags=["Handicaps"])
 
@@ -41,21 +42,18 @@ async def get_scoring_record(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int,
-    min_date: datetime = Query(
-        default=datetime(datetime.now(timezone.utc).year - 2, 1, 1, tzinfo=timezone.utc)
+    min_date: datetime | None = Query(
+        default=None, description="Defaults to January 1 two years ago (UTC)"
     ),
-    max_date: datetime = Query(
-        default=datetime(
-            datetime.now(timezone.utc).year,
-            datetime.now(timezone.utc).month,
-            datetime.now(timezone.utc).day,
-            tzinfo=timezone.utc,
-        )
-        + timedelta(days=1)
+    max_date: datetime | None = Query(
+        default=None, description="Defaults to midnight tomorrow (UTC)"
     ),
     limit: int = Query(default=10),
     use_legacy_handicapping: bool = Query(default=False),
 ):
+    default_min_date, default_max_date = default_handicap_window()
+    min_date = min_date or default_min_date
+    max_date = max_date or default_max_date
     return db_handicap.get_rounds_in_scoring_record(
         session=session,
         golfer_id=golfer_id,
@@ -71,22 +69,19 @@ async def get_handicap_index(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int,
-    min_date: datetime = Query(
-        default=datetime(datetime.now(timezone.utc).year - 2, 1, 1, tzinfo=timezone.utc)
+    min_date: datetime | None = Query(
+        default=None, description="Defaults to January 1 two years ago (UTC)"
     ),
-    max_date: datetime = Query(
-        default=datetime(
-            datetime.now(timezone.utc).year,
-            datetime.now(timezone.utc).month,
-            datetime.now(timezone.utc).day,
-            tzinfo=timezone.utc,
-        )
-        + timedelta(days=1)
+    max_date: datetime | None = Query(
+        default=None, description="Defaults to midnight tomorrow (UTC)"
     ),
     limit: int = Query(default=10),
     include_rounds: bool = Query(default=False),
     use_legacy_handicapping: bool = Query(default=False),
 ):
+    default_min_date, default_max_date = default_handicap_window()
+    min_date = min_date or default_min_date
+    max_date = max_date or default_max_date
     return get_handicap_index_data(
         session=session,
         golfer_id=golfer_id,

@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from http import HTTPStatus
 from typing import List
 
@@ -17,6 +17,7 @@ from app.models.golfer import (
     GolferUpdate,
 )
 from app.models.user import User
+from app.utilities.dates import default_handicap_window
 
 router = APIRouter(prefix="/golfers", tags=["Golfers"])
 
@@ -30,10 +31,16 @@ async def read_golfers(
 ):
     # TODO: Process query parameters to further limit golfer results returned from database
     golfer_ids = db_golfers.get_ids(session=session, offset=offset, limit=limit)
+    min_date, max_date = default_handicap_window()
     # Return count of relevant golfers from database and golfer data list
     return GolferDataWithCount(
         num_golfers=len(golfer_ids),
-        golfers=db_golfers.get_golfers(session=session, golfer_ids=golfer_ids),
+        golfers=db_golfers.get_golfers(
+            session=session,
+            golfer_ids=golfer_ids,
+            min_date=min_date,
+            max_date=max_date,
+        ),
     )
 
 
@@ -110,19 +117,16 @@ async def read_golfer(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int,
-    min_date: datetime = Query(
-        default=datetime(datetime.now(timezone.utc).year - 2, 1, 1, tzinfo=timezone.utc)
+    min_date: datetime | None = Query(
+        default=None, description="Defaults to January 1 two years ago (UTC)"
     ),
-    max_date: datetime = Query(
-        default=datetime(
-            datetime.now(timezone.utc).year,
-            datetime.now(timezone.utc).month,
-            datetime.now(timezone.utc).day,
-            tzinfo=timezone.utc,
-        )
-        + timedelta(days=1)
+    max_date: datetime | None = Query(
+        default=None, description="Defaults to midnight tomorrow (UTC)"
     ),
 ):
+    default_min_date, default_max_date = default_handicap_window()
+    min_date = min_date or default_min_date
+    max_date = max_date or default_max_date
     golfer_db = db_golfers.get_golfers(
         session=session,
         golfer_ids=[
