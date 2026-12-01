@@ -22,6 +22,14 @@ from app.models import *  # noqa: F403 (IMPORTANT: import all models)
 
 target_metadata = SQLModel.metadata
 
+
+def database_url() -> str:
+    """The app's database, or the one given with `alembic -x db_url=...`."""
+    return context.get_x_argument(as_dictionary=True).get("db_url") or (
+        get_sql_db_uri()
+    )
+
+
 print(f"Alembic sees {len(target_metadata.tables)} tables")
 
 # other values from the config, defined by the needs of env.py,
@@ -43,7 +51,7 @@ def run_migrations_offline() -> None:
 
     """
     context.configure(
-        url=get_sql_db_uri(),
+        url=database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -63,7 +71,7 @@ def run_migrations_online() -> None:
 
     """
     connectable = engine_from_config(
-        {"sqlalchemy.url": get_sql_db_uri()},
+        {"sqlalchemy.url": database_url()},
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
