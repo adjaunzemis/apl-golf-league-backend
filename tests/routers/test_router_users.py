@@ -36,8 +36,13 @@ TEST_SETTINGS = {
 
 
 @pytest.fixture(autouse=True)
-def test_settings(monkeypatch):
-    """Use fixed settings (CI has no .env), so tokens can be issued and checked."""
+def test_settings(monkeypatch, tmp_path):
+    """Use fixed settings, so tokens can be issued and checked.
+
+    Settings read `.env` from the working directory; run from an empty directory
+    so a developer's local `.env` (which may hold other keys) isn't used.
+    """
+    monkeypatch.chdir(tmp_path)
     for key, value in TEST_SETTINGS.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()
