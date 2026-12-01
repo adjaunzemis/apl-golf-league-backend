@@ -69,8 +69,9 @@ target-version = "py315"
 
 [tool.ruff.lint]
 # F: pyflakes; I: import sorting; DTZ: timezone-naive datetimes;
-# B: bugbear, likely bugs and design problems; UP: pyupgrade, modern syntax (#323)
-select = ["F", "I", "DTZ", "B", "UP"]
+# B: bugbear, likely bugs and design problems; UP: pyupgrade, modern syntax (#323);
+# T20: no print(), use loguru's logger (#328)
+select = ["F", "I", "DTZ", "B", "UP", "T20"]
 ignore = [
     # Keep `timezone.utc`, as AGENTS.md specifies, rather than `datetime.UTC`
     "UP017",
@@ -95,10 +96,11 @@ extend-immutable-calls = [
 
 [tool.ruff.lint.per-file-ignores]
 # One-off data scripts, left unchanged on purpose (see #301)
-"app/init_apl_database.py" = ["DTZ", "F541", "B", "UP"]
-"app/add_test_entries_to_database.py" = ["DTZ", "F541", "B", "UP"]
-"app/validate_database_entries.py" = ["DTZ", "F541", "B", "UP"]
-"process_*.py" = ["DTZ", "B", "UP"]
-"scripts/*.ipynb" = ["B", "UP"]
-# Alembic generates migrations with typing.Union; keep them as generated
-"migrations/**" = ["UP"]
+"app/init_apl_database.py" = ["DTZ", "F541", "B", "UP", "T20"]
+"app/add_test_entries_to_database.py" = ["DTZ", "F541", "B", "UP", "T20"]
+"app/validate_database_entries.py" = ["DTZ", "F541", "B", "UP", "T20"]
+"process_*.py" = ["DTZ", "B", "UP", "T20"]
+"scripts/*.ipynb" = ["B", "UP", "T20"]
+# Alembic generates migrations with typing.Union; keep them as generated.
+# Alembic commands print to the console
+"migrations/**" = ["UP", "T20"]

@@ -4,6 +4,7 @@ from http import HTTPStatus
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.exceptions import HTTPException
+from loguru import logger
 from sqlmodel import Session
 
 from app.database import flights as db_flights
@@ -162,7 +163,7 @@ def delete_team(
         )
 
         for flight_team_link_db in db_teams.remove_team_from_flights(session, team_id):
-            print(
+            logger.info(
                 f"Deleting flight-team link: flight_id={flight_team_link_db.flight_id}"
             )
 
@@ -178,12 +179,12 @@ def delete_team(
         for tournament_team_link_db in db_teams.remove_team_from_tournaments(
             session, team_id
         ):
-            print(
+            logger.info(
                 f"Deleting tournament-team link: tournament_id={tournament_team_link_db.tournament_id}"
             )
 
     # Remove team
-    print(f"Deleting team: id={team_db.id}")
+    logger.info(f"Deleting team: id={team_db.id}")
     db_teams.delete_team(session, team_db)
 
     # Commit database changes
@@ -436,7 +437,7 @@ def update_team_signups(
                 detail=f"Unable to find link for golfer '{existing_golfer.name}' to team '{team_db.name}' (id={team_db.id})",
             )
         if existing_golfer.id not in updated_golfer_ids:  # remove
-            print(
+            logger.info(
                 f"Deleting team-golfer link: golfer_id={team_golfer_link_db.golfer_id}, team_id={team_golfer_link_db.team_id}"
             )
             db_teams.delete_golfer_link(session, team_golfer_link_db)
@@ -454,7 +455,7 @@ def update_team_signups(
                         session, golfer_id=existing_golfer.id, year=flight_year
                     )
                     if (payment_db is not None) and (payment_db.amount_paid == 0):
-                        print(
+                        logger.info(
                             f"Deleting league dues payment record: golfer_id={payment_db.golfer_id}, year={flight_year}"
                         )
                         db_payments.delete_league_dues_payment(session, payment_db)
@@ -465,7 +466,7 @@ def update_team_signups(
                     golfer_id=existing_golfer.id,
                 )
                 if (payment_db is not None) and (payment_db.amount_paid == 0):
-                    print(
+                    logger.info(
                         f"Deleting tournament entry fee payment record: tournament_id={payment_db.tournament_id}, golfer_id={payment_db.golfer_id}"
                     )
                     db_payments.delete_tournament_entry_fee_payment(session, payment_db)
