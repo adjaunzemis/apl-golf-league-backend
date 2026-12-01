@@ -566,3 +566,23 @@ def test_delete_course_not_found(client_admin: TestClient):
 def test_read_tee_not_found(client_admin: TestClient):
     response = client_admin.get("/courses/tees/99999")
     assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_update_course_saves_nothing_when_nested_record_missing(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    # The course-level change comes first, then a missing track. The whole
+    # update is committed together, so the course change is not saved either.
+    response = client_admin.put(
+        f"/courses/{nested_course.id}",
+        json=course_payload(
+            id=nested_course.id,
+            address="Should not be saved",
+            tracks=[{"id": 99999, "name": "Ghost", "tees": []}],
+        ),
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    session.rollback()
+    session.expire_all()
+    assert session.get(Course, nested_course.id).address is None
