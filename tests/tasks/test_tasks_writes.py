@@ -1,6 +1,5 @@
 """Tasks that write to the database: handicap updates and match scheduling."""
 
-import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -36,7 +35,7 @@ def record(session: Session) -> ScoringRecord:
 def update(session: Session, **kwargs):
     kwargs.setdefault("prior_end_date", days_ago(100))
     kwargs.setdefault("new_end_date", days_ago(10))
-    return asyncio.run(update_golfer_handicaps(session=session, **kwargs))
+    return update_golfer_handicaps(session=session, **kwargs)
 
 
 def test_update_golfer_handicaps(session: Session, record: ScoringRecord):
@@ -174,9 +173,7 @@ def flight_with_teams(session: Session) -> Flight:
 
 
 def schedule(session: Session, flight_id: int, **kwargs):
-    return asyncio.run(
-        initialize_matches_for_flight(session=session, flight_id=flight_id, **kwargs)
-    )
+    return initialize_matches_for_flight(session=session, flight_id=flight_id, **kwargs)
 
 
 def matches(session: Session, flight_id: int) -> list[Match]:

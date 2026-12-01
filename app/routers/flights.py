@@ -316,7 +316,7 @@ class InitializeScheduleRequest(APLGLBaseModel):
 
 
 @router.post("/initialize-schedule")
-async def initialize_schedule(
+def initialize_schedule(
     request: InitializeScheduleRequest, session: Session = Depends(get_sql_db_session)
 ):
     if request.bye_weeks_by_team is None:
@@ -332,7 +332,7 @@ async def initialize_schedule(
     )
 
     try:
-        matchup_matrix = await initialize_matches_for_flight(
+        matchup_matrix = initialize_matches_for_flight(
             session=session,
             flight_id=request.flight_id,
             bye_weeks_by_team=bye_week_requests,
