@@ -17,18 +17,17 @@ from app.database import handicaps as db_handicap
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.golfer import Golfer
-from app.models.handicap import ScoringRecordRound
+from app.models.handicap import HandicapIndexData, ScoringRecordRound
 from app.models.qualifying_score import (
     QualifyingScore,
     QualifyingScoreCreate,
     QualifyingScoreRead,
 )
 from app.models.query_helpers import (
-    HandicapIndexData,
-    RoundSummary,
     get_handicap_index_data,
     get_rounds_in_scoring_record,
 )
+from app.models.round import RoundSummary
 from app.models.user import User
 from app.tasks.handicaps import update_golfer_handicaps
 from app.utilities.apl_handicap_system import APLHandicapSystem

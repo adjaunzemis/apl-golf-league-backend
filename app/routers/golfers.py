@@ -9,16 +9,12 @@ from sqlmodel import Session
 
 from app.database import golfers as db_golfers
 from app.dependencies import get_current_active_user, get_sql_db_session
+from app.models.composite import GolferData, GolferDataWithCount, GolferTeamData
 from app.models.golfer import (
     GolferCreate,
     GolferRead,
     GolferStatistics,
     GolferUpdate,
-)
-from app.models.query_helpers import (
-    GolferData,
-    GolferDataWithCount,
-    GolferTeamData,
 )
 from app.models.user import User
 

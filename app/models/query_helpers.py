@@ -1,24 +1,30 @@
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import aliased
-from sqlmodel import Field, Session, desc, or_, select
+from sqlmodel import Session, desc, or_, select
 
-from app.models.base import APLGLBaseModel
+from app.models.composite import (
+    FlightData,
+    FlightTeamReadWithGolfers,
+    GolferTeamData,
+    TournamentData,
+    TournamentTeamData,
+)
 from app.models.course import Course
 from app.models.division import Division, DivisionData
 from app.models.flight import Flight
 from app.models.flight_division_link import FlightDivisionLink
 from app.models.flight_team_link import FlightTeamLink
-from app.models.golfer import Golfer, GolferAffiliation, GolferStatisticsOLD
-from app.models.handicap import HandicapIndex
+from app.models.golfer import Golfer, GolferStatisticsOLD
+from app.models.handicap import HandicapIndex, HandicapIndexData
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult, HoleResultData
-from app.models.match import Match, MatchData, MatchSummary
+from app.models.match import Match, MatchData
 from app.models.match_round_link import MatchRoundLink
 from app.models.qualifying_score import QualifyingScore
 from app.models.round import Round, RoundResults, RoundSummary, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
-from app.models.team import Team, TeamRead
+from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink
 from app.models.tee import Tee
 from app.models.tournament import Tournament
@@ -28,121 +34,6 @@ from app.models.tournament_team_link import TournamentTeamLink
 from app.models.track import Track
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
-
-
-# TODO: Move custom route data models elsewhere
-class HandicapIndexData(APLGLBaseModel):
-    active_date: str
-    active_handicap_index: float | None = None
-    active_rounds: list[RoundSummary] = Field(default_factory=list)
-    pending_handicap_index: float | None = None
-    pending_rounds: list[RoundSummary] = Field(default_factory=list)
-
-
-class GolferTeamData(APLGLBaseModel):
-    team_id: int
-    golfer_id: int
-    golfer_name: str
-    golfer_email: str | None = None
-    division_id: int | None = None
-    division_name: str
-    flight_id: int | None = None
-    flight_name: str | None = None
-    tournament_id: int | None = None
-    tournament_name: str | None = None
-    team_name: str
-    role: str
-    year: int
-    statistics: GolferStatisticsOLD | None = None
-    handicap_index: float | None = None
-    handicap_index_updated: str | None = None
-
-
-class GolferData(APLGLBaseModel):
-    golfer_id: int
-    name: str
-    affiliation: GolferAffiliation | None = None
-    email: str | None = None
-    phone: str | None = None
-    member_since: int | None = None
-    handicap_index_data: HandicapIndexData | None = None
-
-
-class GolferDataWithCount(APLGLBaseModel):
-    num_golfers: int
-    golfers: list[GolferData]
-
-
-class FlightTeamWithMatchData(APLGLBaseModel):
-    id: int
-    name: str
-    year: int
-    flight_id: int
-    golfers: list[GolferTeamData] = Field(default_factory=list)
-    matches: list[MatchData] = Field(default_factory=list)
-
-
-class FlightTeamReadWithGolfers(TeamRead):
-    flight_id: int
-    golfers: list[GolferTeamData]
-
-
-class TournamentTeamData(TeamRead):
-    id: int
-    name: str
-    year: int
-    tournament_id: int
-    golfers: list[GolferTeamData]
-    rounds: list[RoundResults] | None = Field(default_factory=list)
-
-
-class FlightData(APLGLBaseModel):
-    id: int
-    year: int
-    name: str
-    course_id: int | None = None
-    course: str | None = None
-    logo_url: str | None = None
-    secretary: str | None = None
-    secretary_email: str | None = None
-    secretary_phone: str | None = None
-    signup_start_date: str | None = None
-    signup_stop_date: str | None = None
-    start_date: str | None = None
-    weeks: int | None = None
-    tee_times: str | None = None
-    locked: bool = False
-    divisions: list[DivisionData] = Field(default_factory=list)
-    teams: list[FlightTeamReadWithGolfers] = Field(default_factory=list)
-    matches: list[MatchSummary] = Field(default_factory=list)
-
-
-class TournamentData(APLGLBaseModel):
-    id: int
-    year: int
-    name: str
-    date: str = None
-    course_id: int = None
-    course: str = None
-    logo_url: str = None
-    secretary: str = None
-    secretary_email: str = None
-    secretary_phone: str = None
-    signup_start_date: str = None
-    signup_stop_date: str = None
-    members_entry_fee: float = None
-    non_members_entry_fee: float = None
-    locked: bool = False
-    divisions: list[DivisionData] = Field(default_factory=list)
-    teams: list[TournamentTeamData] = Field(default_factory=list)
-    shotgun: bool = False
-    strokeplay: bool = False
-    bestball: int = 0
-    scramble: bool = False
-    shamble: bool = False
-    ryder_cup: bool = False
-    individual: bool = False
-    chachacha: bool = False
 
 
 def get_flights(session: Session, flight_ids: list[int]) -> list[FlightData]:

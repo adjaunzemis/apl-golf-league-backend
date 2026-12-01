@@ -5,7 +5,7 @@ from sqlmodel import Field, Relationship
 
 from app.models.base import APLGLBaseModel
 from app.models.golfer import Golfer
-from app.models.round import Round, RoundType, ScoringType
+from app.models.round import Round, RoundSummary, RoundType, ScoringType
 
 
 class HandicapIndexBase(APLGLBaseModel):
@@ -57,3 +57,11 @@ class ScoringRecordRound(APLGLBaseModel):
     net_score: int | None
     score_differential: float
     handicap_index: float | None
+
+
+class HandicapIndexData(APLGLBaseModel):
+    active_date: str
+    active_handicap_index: float | None = None
+    active_rounds: list[RoundSummary] = Field(default_factory=list)
+    pending_handicap_index: float | None = None
+    pending_rounds: list[RoundSummary] = Field(default_factory=list)
