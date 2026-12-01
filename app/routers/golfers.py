@@ -111,13 +111,13 @@ async def read_golfer(
     session: Session = Depends(get_sql_db_session),
     golfer_id: int,
     min_date: datetime = Query(
-        default=datetime(datetime.today().year - 2, 1, 1, tzinfo=timezone.utc)
+        default=datetime(datetime.now(timezone.utc).year - 2, 1, 1, tzinfo=timezone.utc)
     ),
     max_date: datetime = Query(
         default=datetime(
-            datetime.today().year,
-            datetime.today().month,
-            datetime.today().day,
+            datetime.now(timezone.utc).year,
+            datetime.now(timezone.utc).month,
+            datetime.now(timezone.utc).day,
             tzinfo=timezone.utc,
         )
         + timedelta(days=1)

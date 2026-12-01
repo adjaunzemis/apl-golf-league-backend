@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from sqlalchemy import Column
 from sqlalchemy import Enum as SAEnum
@@ -6,6 +6,9 @@ from sqlmodel import Field, Relationship
 
 from app.models.base import APLGLBaseModel, DisplayEnum
 from app.models.hole import Hole, HoleRead
+
+if TYPE_CHECKING:  # only for type checkers; avoids import cycles at runtime
+    from app.models.track import Track
 
 
 class TeeGender(DisplayEnum):

@@ -15,7 +15,7 @@ from tests.utilities import load_fixture
         (
             {
                 "course_handicap": 12,
-                "date_played": datetime.today().isoformat(),
+                "date_played": datetime.now(timezone.utc).isoformat(),
                 "holes": [
                     {"number": 1, "par": 4, "stroke_index": 1, "gross_score": 5},
                     {"number": 2, "par": 3, "stroke_index": 9, "gross_score": 7},
@@ -27,7 +27,7 @@ from tests.utilities import load_fixture
         (
             {
                 "course_handicap": 12,
-                "date_played": datetime.today().isoformat(),
+                "date_played": datetime.now(timezone.utc).isoformat(),
                 "holes": [
                     {"number": 1, "par": 4, "stroke_index": 1, "gross_score": 11},
                     {"number": 2, "par": 3, "stroke_index": 9, "gross_score": 0},

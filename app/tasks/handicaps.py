@@ -78,7 +78,7 @@ def get_handicap_index_data(
     pending_rounds = []
     pending_index = None
     pending_date_start = max_date + timedelta(days=1)
-    if datetime.today().date() > pending_date_start.date():
+    if datetime.now(timezone.utc).date() > pending_date_start.date():
         pending_rounds = db_handicaps.get_rounds_in_scoring_record(
             session=session,
             golfer_id=golfer_id,
@@ -148,7 +148,7 @@ async def update_golfer_handicaps(
         f"Starting handicap update: prior={prior_end_date}, new={new_end_date}, force_update={force_update}"
     )
     if dry_run:
-        logger.info(f"NOTE: Dry-run, won't commit changes to database!")
+        logger.info("NOTE: Dry-run, won't commit changes to database!")
 
     if min_date is None:
         min_date = datetime(new_end_date.year - 3, 1, 1, tzinfo=timezone.utc)
@@ -235,7 +235,7 @@ async def update_golfer_handicaps(
         logger.info("Committing handicap updates to database...")
         session.commit()  # update all handicaps at once
 
-    logger.info(f"Completed handicap update!")
+    logger.info("Completed handicap update!")
 
     # TODO: Get active year handicappers
     handicappers = db_officers.get_officers_with_role(

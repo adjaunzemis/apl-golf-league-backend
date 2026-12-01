@@ -1,9 +1,12 @@
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlmodel import Field, Relationship
 
 from app.models.base import APLGLBaseModel
 from app.models.hole import Hole, HoleRead
+
+if TYPE_CHECKING:  # only for type checkers; avoids import cycles at runtime
+    from app.models.round import Round
 
 
 class HoleResultBase(APLGLBaseModel):

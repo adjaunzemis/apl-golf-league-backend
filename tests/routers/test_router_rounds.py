@@ -106,7 +106,7 @@ def test_validate_round_valid(
     client_admin: TestClient, round_validate_data_valid: dict
 ):
     """Replicates `test_scoring.py::test_validate_round()` for valid round using API endpoint."""
-    response = client_admin.post(f"/rounds/validate/", json=round_validate_data_valid)
+    response = client_admin.post("/rounds/validate/", json=round_validate_data_valid)
     assert response.status_code == status.HTTP_200_OK
 
     round_request = RoundValidationRequest(**round_validate_data_valid)
@@ -127,7 +127,7 @@ def test_validate_round_invalid(
     client_admin: TestClient, round_validate_data_invalid: dict
 ):
     """Replicates `test_scoring.py::test_validate_round()` for invalid round using API endpoint."""
-    response = client_admin.post(f"/rounds/validate/", json=round_validate_data_invalid)
+    response = client_admin.post("/rounds/validate/", json=round_validate_data_invalid)
     assert response.status_code == status.HTTP_200_OK
 
     round_request = RoundValidationRequest(**round_validate_data_invalid)
@@ -182,7 +182,7 @@ def test_submit_round(
         "round_type": RoundType.FLIGHT,
         "scoring_type": ScoringType.INDIVIDUAL,
     }
-    response = client_admin.post(f"/rounds/submit/", json=round_submit_data)
+    response = client_admin.post("/rounds/submit/", json=round_submit_data)
 
     assert response.status_code == status.HTTP_200_OK
 
@@ -236,7 +236,7 @@ def test_submit_round_unauthorized(
         "round_type": RoundType.FLIGHT,
         "scoring_type": ScoringType.INDIVIDUAL,
     }
-    response = client_unauthorized.post(f"/rounds/submit/", json=round_submit_data)
+    response = client_unauthorized.post("/rounds/submit/", json=round_submit_data)
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
@@ -251,7 +251,7 @@ def test_submit_round_invalid(
         "round_type": RoundType.FLIGHT,
         "scoring_type": ScoringType.INDIVIDUAL,
     }
-    response = client_admin.post(f"/rounds/submit/", json=round_submit_data)
+    response = client_admin.post("/rounds/submit/", json=round_submit_data)
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert "Cannot submit round with invalid scoring" in response.json()["detail"]
 
@@ -330,7 +330,7 @@ def test_submit_round_error(
         "round_type": round_type,
         "scoring_type": scoring_type,
     }
-    response = client_admin.post(f"/rounds/submit/", json=round_submit_data)
+    response = client_admin.post("/rounds/submit/", json=round_submit_data)
 
     assert response.status_code == expected_status
 

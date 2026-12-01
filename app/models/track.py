@@ -1,9 +1,12 @@
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from sqlmodel import Field, Relationship
 
 from app.models.base import APLGLBaseModel
 from app.models.tee import Tee, TeeReadWithHoles
+
+if TYPE_CHECKING:  # only for type checkers; avoids import cycles at runtime
+    from app.models.course import Course
 
 
 class TrackBase(APLGLBaseModel):

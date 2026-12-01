@@ -30,7 +30,7 @@ async def get_season_by_year(
     season_db = db_seasons.get_season_by_year(session, year)
     if season_db is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"Season not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Season not found"
         )
     return season_db
 
@@ -51,7 +51,7 @@ async def create_season(
     if season_db is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Unable to create season",
+            detail="Unable to create season",
         )
     session.commit()
     session.refresh(season_db)
