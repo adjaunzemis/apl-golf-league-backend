@@ -4,13 +4,11 @@ import numpy as np
 from loguru import logger
 from sqlmodel import Session, select
 
+from app.database import handicaps as db_handicaps
 from app.models.base import APLGLBaseModel
 from app.models.golfer import Golfer
 from app.models.round import RoundSummary, RoundType
-from app.tasks.handicaps import (
-    get_handicap_index_data,
-    get_rounds_in_scoring_record,
-)
+from app.tasks.handicaps import get_handicap_index_data
 
 
 class GolferSeasonStatistics(APLGLBaseModel):
@@ -29,7 +27,7 @@ def get_rounds_for_golfer(*, session: Session, year: int, golfer_db: Golfer):
     """
     Gets all rounds played by the given golfer in the given year.
     """
-    rounds_db = get_rounds_in_scoring_record(
+    rounds_db = db_handicaps.get_rounds_in_scoring_record(
         session=session,
         golfer_id=golfer_db.id,
         min_date=datetime(year, 1, 1),

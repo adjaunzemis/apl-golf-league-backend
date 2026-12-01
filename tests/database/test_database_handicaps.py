@@ -6,6 +6,8 @@ from sqlmodel import Session
 
 from app.database import handicaps as db_handicap
 from app.models.handicap import HandicapIndex
+from app.models.round import RoundType, ScoringType
+from tests.scoring_records import ScoringRecord, days_ago, today
 
 
 def generate_random_number(min_value: float = -5, max_value: float = 36):
@@ -45,3 +47,96 @@ def test_get_handicap_history_for_golfer(session: Session, num_rounds: int):
     for hcp in handicaps:
         assert hcp.date_posted in [hcp_db.date_posted for hcp_db in handicaps_db]
         assert hcp.handicap_index in [hcp_db.handicap_index for hcp_db in handicaps_db]
+
+
+# --- get_rounds_in_scoring_record ---------------------------------------------
+
+
+@pytest.fixture()
+def record(session: Session) -> ScoringRecord:
+    return ScoringRecord(session)
+
+
+def test_scoring_record_window_and_order(session: Session, record: ScoringRecord):
+    older = record.add_round(days_ago(100), differential=20)
+    newer = record.add_round(days_ago(50), differential=10)
+    record.add_round(days_ago(10), differential=5)  # after max_date
+    record.add_round(days_ago(400), differential=5)  # before min_date
+    record.add_round(days_ago(60), differential=5, scoring_type=ScoringType.GROUP)
+
+    rounds = db_handicap.get_rounds_in_scoring_record(
+        session,
+        golfer_id=record.golfer.id,
+        min_date=days_ago(200),
+        max_date=days_ago(20),
+    )
+
+    # Individual rounds in the window, most recent first
+    assert [r.round_id for r in rounds] == [newer.id, older.id]
+    assert [r.score_differential for r in rounds] == [10.0, 20.0]
+
+
+def test_scoring_record_limit(session: Session, record: ScoringRecord):
+    for days in (10, 20, 30):
+        record.add_round(days_ago(days), differential=days)
+    kwargs = dict(golfer_id=record.golfer.id, min_date=days_ago(100), max_date=today())
+
+    limited = db_handicap.get_rounds_in_scoring_record(session, limit=2, **kwargs)
+    assert [r.score_differential for r in limited] == [10.0, 20.0]
+
+    unlimited = db_handicap.get_rounds_in_scoring_record(session, limit=None, **kwargs)
+    assert len(unlimited) == 3
+
+
+def test_scoring_record_adds_qualifying_scores_by_year(
+    session: Session, record: ScoringRecord
+):
+    min_date = datetime(2024, 6, 1, tzinfo=timezone.utc)
+    record.add_round(datetime(2024, 7, 1, tzinfo=timezone.utc), differential=10)
+    # Played before min_date but in the same year: included (intentional, see #301)
+    record.add_qualifying_score(
+        2024, datetime(2024, 3, 1, tzinfo=timezone.utc), differential=15.0
+    )
+    # From an earlier year: excluded
+    record.add_qualifying_score(
+        2023, datetime(2023, 9, 1, tzinfo=timezone.utc), differential=25.0
+    )
+
+    rounds = db_handicap.get_rounds_in_scoring_record(
+        session,
+        golfer_id=record.golfer.id,
+        min_date=min_date,
+        max_date=datetime(2024, 12, 31, tzinfo=timezone.utc),
+    )
+
+    assert [r.score_differential for r in rounds] == [10.0, 15.0]
+    qualifying = rounds[1]
+    assert qualifying.round_type == RoundType.QUALIFYING
+    assert qualifying.course_name == "Qualifying Score: Qualifying Course"
+
+
+def test_scoring_record_skips_qualifying_scores_with_two_rounds(
+    session: Session, record: ScoringRecord
+):
+    record.add_round(datetime(2024, 7, 1, tzinfo=timezone.utc), differential=10)
+    record.add_round(datetime(2024, 8, 1, tzinfo=timezone.utc), differential=12)
+    record.add_qualifying_score(
+        2024, datetime(2024, 7, 15, tzinfo=timezone.utc), differential=15.0
+    )
+
+    rounds = db_handicap.get_rounds_in_scoring_record(
+        session,
+        golfer_id=record.golfer.id,
+        min_date=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        max_date=datetime(2024, 12, 31, tzinfo=timezone.utc),
+    )
+
+    assert all(r.round_type != RoundType.QUALIFYING for r in rounds)
+    assert len(rounds) == 2
+
+
+def test_scoring_record_empty(session: Session, record: ScoringRecord):
+    rounds = db_handicap.get_rounds_in_scoring_record(
+        session, golfer_id=record.golfer.id, min_date=days_ago(100), max_date=today()
+    )
+    assert rounds == []

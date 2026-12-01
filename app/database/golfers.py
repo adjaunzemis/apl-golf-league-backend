@@ -12,13 +12,13 @@ from app.models.flight_division_link import FlightDivisionLink
 from app.models.golfer import Golfer, GolferCreate, GolferStatistics, GolferUpdate
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
-from app.models.query_helpers import get_handicap_index_data
 from app.models.round import Round, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink
 from app.models.tournament import Tournament
 from app.models.tournament_division_link import TournamentDivisionLink
+from app.tasks.handicaps import get_handicap_index_data
 
 
 @dataclass

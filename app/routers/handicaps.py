@@ -23,13 +23,9 @@ from app.models.qualifying_score import (
     QualifyingScoreCreate,
     QualifyingScoreRead,
 )
-from app.models.query_helpers import (
-    get_handicap_index_data,
-    get_rounds_in_scoring_record,
-)
 from app.models.round import RoundSummary
 from app.models.user import User
-from app.tasks.handicaps import update_golfer_handicaps
+from app.tasks.handicaps import get_handicap_index_data, update_golfer_handicaps
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 
@@ -60,7 +56,7 @@ async def get_scoring_record(
     limit: int = Query(default=10),
     use_legacy_handicapping: bool = Query(default=False),
 ):
-    return get_rounds_in_scoring_record(
+    return db_handicap.get_rounds_in_scoring_record(
         session=session,
         golfer_id=golfer_id,
         min_date=min_date,

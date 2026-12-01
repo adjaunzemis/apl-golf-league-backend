@@ -7,7 +7,7 @@ from app.database import courses as db_courses
 from app.database import tournaments as db_tournaments
 from app.database.handicaps import get_handicap_system_for_year
 from app.models.base import APLGLBaseModel
-from app.models.query_helpers import get_handicap_index_data
+from app.tasks.handicaps import get_handicap_index_data
 
 
 class TournamentGolferHandicapData(APLGLBaseModel):
