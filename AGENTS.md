@@ -53,7 +53,8 @@ Defines architecture, conventions, and expectations for backend development.
 - Writes call `session.flush()` (and `session.refresh()` when needed), never `session.commit()`
 - The caller (router or task) owns the transaction: it calls `session.commit()` once per unit of work, then `session.refresh()` on any object it returns
 - Callers import the module, not single functions: `from app.database import seasons as db_seasons`
-- Every function has tests in `tests/database/test_database_<module>.py`; write endpoints have a commit check in `tests/routers/test_router_persistence.py`
+- Every function has tests in `tests/database/test_database_<module>.py`; write endpoints have a commit check (roll back the session after the request and assert the change is still there)
+- `tests/test_architecture.py` fails if routers, tasks, utilities or models access the database directly (anything beyond `session.commit()`, `refresh()` and `rollback()`)
 - Exception: the standalone scripts (`app/init_apl_database.py`, `app/add_test_entries_to_database.py`, `app/validate_database_entries.py`) are not converted
 
 ---
