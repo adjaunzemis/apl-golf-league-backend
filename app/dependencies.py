@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from fastapi import Depends, HTTPException, status
@@ -75,7 +75,7 @@ def change_user_password(
 
 def create_access_token(*, data: dict):
     to_encode = data.copy()
-    expire_time = datetime.utcnow() + timedelta(
+    expire_time = datetime.now(timezone.utc) + timedelta(
         minutes=get_settings().apl_golf_league_api_access_token_expire_minutes
     )
     to_encode.update({"exp": expire_time})

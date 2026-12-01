@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from http import HTTPStatus
 
 from fastapi import APIRouter, Depends, Query
@@ -262,7 +262,7 @@ async def post_match_rounds(
                 type=RoundType.FLIGHT,
                 scoring_type=ScoringType.INDIVIDUAL,
                 date_played=match_input.date_played,
-                date_updated=datetime.today(),
+                date_updated=datetime.now(timezone.utc),
             ),
         )
 

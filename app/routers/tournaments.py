@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from http import HTTPStatus
 
 from fastapi import APIRouter, Depends, Path, Query
@@ -206,7 +206,7 @@ async def post_tournament_rounds(
                         else ScoringType.GROUP
                     ),
                     date_played=tournament_input.date_played,
-                    date_updated=datetime.today(),
+                    date_updated=datetime.now(timezone.utc),
                 ),
             )
             round_ids.append(round_db.id)

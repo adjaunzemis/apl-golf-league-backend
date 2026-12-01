@@ -3,13 +3,13 @@
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import StatementError
 from sqlmodel import Session, select
 
 from app.api import app
 from app.dependencies import get_current_user
 from app.models.hole import Hole
 from app.models.match import Match
+from app.models.match_round_link import MatchRoundLink
 from app.models.user import User
 from tests.league_fixture import League
 
@@ -156,20 +156,47 @@ def post_rounds(client: TestClient, payload: dict):
     return client.post("/matches/rounds", json=payload)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=StatementError,
-    reason=(
-        "Pre-existing bug since sqlmodel 0.0.50 (#241): the new round's "
-        "date_updated is a naive datetime.today(), which SQLModel rejects. "
-        "Tracked in #318."
-    ),
-)
 def test_post_match_rounds(league, open_match, session, client_flight_editor):
     response = post_rounds(
         client_flight_editor, match_rounds_payload(session, league, open_match)
     )
     assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert (data["home_score"], data["away_score"]) == (7.0, 4.0)
+    assert {r["golfer_id"] for r in data["rounds"]} == {
+        league.home_golfer_id,
+        league.away_golfer_id,
+    }
+
+    session.rollback()  # committed changes survive a rollback
+    session.expire_all()
+    assert session.get(Match, open_match.id).home_score == 7.0
+    links = session.exec(
+        select(MatchRoundLink).where(MatchRoundLink.match_id == open_match.id)
+    ).all()
+    assert len(links) == 2
+
+
+def test_post_match_rounds_saves_nothing_on_missing_hole(
+    league, open_match, session, client_admin
+):
+    payload = match_rounds_payload(session, league, open_match)
+    payload["rounds"][1]["holes"].append({"hole_id": 99999, "gross_score": 4})
+
+    response = post_rounds(client_admin, payload)
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Hole (id=99999) not found"
+
+    # The first round was written before the error, but nothing was committed
+    session.rollback()
+    session.expire_all()
+    assert (
+        session.exec(
+            select(MatchRoundLink).where(MatchRoundLink.match_id == open_match.id)
+        ).all()
+        == []
+    )
+    assert session.get(Match, open_match.id).home_score is None
 
 
 def test_post_match_rounds_requires_permission(

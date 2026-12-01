@@ -31,8 +31,8 @@ def get_rounds_for_golfer(*, session: Session, year: int, golfer_db: Golfer):
     rounds_db = db_handicaps.get_rounds_in_scoring_record(
         session=session,
         golfer_id=golfer_db.id,
-        min_date=datetime(year, 1, 1),
-        max_date=datetime(year + 1, 1, 1),
+        min_date=datetime(year, 1, 1, tzinfo=timezone.utc),
+        max_date=datetime(year + 1, 1, 1, tzinfo=timezone.utc),
         limit=None,
         use_legacy_handicapping=False,
     )
@@ -147,7 +147,7 @@ def compile_season_statistics(*, session: Session, year: int):
                 golfer_starting_handicap = get_handicap_index_data(
                     session=session,
                     golfer_id=golfer_db.id,
-                    min_date=datetime(year - 2, 1, 1),
+                    min_date=datetime(year - 2, 1, 1, tzinfo=timezone.utc),
                     max_date=start_date,
                     limit=10,
                     include_rounds=True,
@@ -162,7 +162,7 @@ def compile_season_statistics(*, session: Session, year: int):
                     golfer_starting_handicap = get_handicap_index_data(
                         session=session,
                         golfer_id=golfer_db.id,
-                        min_date=datetime(year - 2, 1, 1),
+                        min_date=datetime(year - 2, 1, 1, tzinfo=timezone.utc),
                         max_date=(first_round.date_played - timedelta(days=1)),
                         limit=10,
                         include_rounds=True,
@@ -181,8 +181,8 @@ def compile_season_statistics(*, session: Session, year: int):
                 golfer_current_handicap = get_handicap_index_data(
                     session=session,
                     golfer_id=golfer_db.id,
-                    min_date=datetime(year - 2, 1, 1),
-                    max_date=datetime.today(),
+                    min_date=datetime(year - 2, 1, 1, tzinfo=timezone.utc),
+                    max_date=datetime.now(timezone.utc),
                     limit=10,
                     include_rounds=True,
                 )

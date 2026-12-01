@@ -63,6 +63,7 @@ class ScoringRecord:
         date_played: datetime,
         differential: float,
         scoring_type: ScoringType = ScoringType.INDIVIDUAL,
+        playing_handicap: int = 10,
     ) -> Round:
         gross = int(RATING + differential)
         rnd = Round(
@@ -76,7 +77,11 @@ class ScoringRecord:
         self.session.flush()
         self.session.add_all(
             [
-                RoundGolferLink(round_id=rnd.id, golfer_id=self.golfer.id),
+                RoundGolferLink(
+                    round_id=rnd.id,
+                    golfer_id=self.golfer.id,
+                    playing_handicap=playing_handicap,
+                ),
                 HoleResult(
                     round_id=rnd.id,
                     hole_id=self.hole.id,

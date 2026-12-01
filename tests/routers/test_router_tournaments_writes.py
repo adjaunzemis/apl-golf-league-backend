@@ -3,11 +3,13 @@
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import StatementError
 from sqlmodel import Session, select
 
 from app.models.hole import Hole
+from app.models.hole_result import HoleResult
+from app.models.round import Round
 from app.models.tournament import Tournament
+from app.models.tournament_round_link import TournamentRoundLink
 from tests.league_fixture import League
 
 
@@ -102,20 +104,41 @@ def rounds_payload(session: Session, league: League, **round_overrides) -> dict:
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=StatementError,
-    reason=(
-        "Pre-existing bug since sqlmodel 0.0.50 (#241): the new round's "
-        "date_updated is a naive datetime.today(), which SQLModel rejects. "
-        "Tracked in #318."
-    ),
-)
 def test_post_tournament_rounds(league: League, session: Session, client_admin):
     response = client_admin.post(
         "/tournaments/rounds", json=rounds_payload(session, league)
     )
     assert response.status_code == status.HTTP_200_OK
+    (summary,) = response.json()
+    assert summary["golfer_name"] == "Tournament Golfer"
+    assert summary["gross_score"] == 12  # three holes, 4 strokes each
+
+    session.rollback()  # committed changes survive a rollback
+    links = session.exec(
+        select(TournamentRoundLink).where(
+            TournamentRoundLink.tournament_id == league.tournament_id
+        )
+    ).all()
+    assert summary["round_id"] in {link.round_id for link in links}
+    hole_results = session.exec(
+        select(HoleResult).where(HoleResult.round_id == summary["round_id"])
+    ).all()
+    assert len(hole_results) == 3
+
+
+def test_post_tournament_rounds_saves_nothing_on_missing_hole(
+    league: League, session: Session, client_admin
+):
+    payload = rounds_payload(session, league)
+    payload["rounds"][0]["holes"].append({"hole_id": 99999, "gross_score": 4})
+    rounds_before = len(session.exec(select(Round)).all())
+
+    response = client_admin.post("/tournaments/rounds", json=payload)
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Hole (id=99999) not found"
+
+    session.rollback()
+    assert len(session.exec(select(Round)).all()) == rounds_before
 
 
 def test_post_tournament_rounds_tournament_not_found(

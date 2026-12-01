@@ -4,12 +4,12 @@ import asyncio
 from datetime import datetime, timezone
 
 import pytest
-from sqlalchemy.exc import StatementError
 from sqlmodel import Session, select
 
 from app.models.flight import Flight
 from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer
+from app.models.hole_result import HoleResult
 from app.models.match import Match
 from app.models.team import Team
 from app.tasks.handicaps import recalculate_hole_results, update_golfer_handicaps
@@ -150,23 +150,48 @@ def test_initialize_matches_errors(session: Session, flight_with_teams: Flight):
         schedule(session, empty.id)
 
 
-# --- Tasks blocked by naive datetimes ------------------------------------------
-
-NAIVE_DATETIME = (
-    "Pre-existing bug since sqlmodel 0.0.50 (#241): the task queries rounds with "
-    "naive datetimes, which SQLModel rejects. Tracked in #318."
-)
+# --- Season statistics and hole-result corrections -----------------------------
+# Both ran into naive-datetime errors until #318.
 
 
-@pytest.mark.xfail(strict=True, raises=StatementError, reason=NAIVE_DATETIME)
-def test_compile_season_statistics(session: Session, record: ScoringRecord):
-    compile_season_statistics(session=session, year=days_ago(40).year)
+def test_compile_season_statistics(session: Session):
+    record = ScoringRecord(session)
+    # In-season rounds (the season runs Apr 21 to Sep 1)
+    for month, differential in ((5, 20.0), (6, 30.0), (7, 5.0)):
+        record.add_round(datetime(2024, month, 1, tzinfo=timezone.utc), differential)
+
+    stats = compile_season_statistics(session=session, year=2024)
+
+    (golfer_stats,) = stats.values()
+    assert golfer_stats.golfer_id == record.golfer.id
+    assert golfer_stats.rounds_played == 3
+    assert golfer_stats.avg_gross_differential == round((20 + 30 + 5) / 3, 3)
+    # Playing handicap is 10 for every round
+    assert golfer_stats.avg_net_differential == round((20 + 30 + 5) / 3 - 10, 3)
 
 
 def test_compile_season_statistics_without_golfers(session: Session):
     assert compile_season_statistics(session=session, year=2024) is not None
 
 
-@pytest.mark.xfail(strict=True, raises=StatementError, reason=NAIVE_DATETIME)
 def test_recalculate_hole_results(session: Session, record: ScoringRecord):
-    recalculate_hole_results(session=session, year=days_ago(40).year)
+    # The helper stores hole results with no handicap strokes, although each
+    # round has a playing handicap of 10, so every round needs correcting.
+    recalculate_hole_results(session=session, year=days_ago(80).year)
+
+    session.rollback()  # committed changes survive a rollback
+    session.expire_all()
+    ahs = APLHandicapSystem()
+    hole_results = session.exec(select(HoleResult)).all()
+    assert len(hole_results) == 3
+    for hole_result in hole_results:
+        strokes = ahs.compute_hole_handicap_strokes(hole_result.hole.stroke_index, 10)
+        assert hole_result.handicap_strokes == strokes != 0
+        assert hole_result.net_score == hole_result.gross_score - strokes
+
+
+def test_recalculate_hole_results_dry_run(session: Session, record: ScoringRecord):
+    recalculate_hole_results(session=session, year=days_ago(80).year, dry_run=True)
+    session.rollback()
+    session.expire_all()
+    assert all(h.handicap_strokes == 0 for h in session.exec(select(HoleResult)).all())
