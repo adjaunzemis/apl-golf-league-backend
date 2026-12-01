@@ -515,3 +515,23 @@ def add_hole_result(session: Session, hole_result: HoleResult) -> HoleResult:
     session.add(hole_result)
     session.flush()
     return hole_result
+
+
+def find_match_rounds(session: Session, match_id: int) -> list[Round]:
+    """Rounds already recorded for a match."""
+    return list(
+        session.exec(
+            select(Round)
+            .join(MatchRoundLink, onclause=MatchRoundLink.round_id == Round.id)
+            .where(MatchRoundLink.match_id == match_id)
+        ).all()
+    )
+
+
+def add_round_to_match(
+    session: Session, match_id: int, round_id: int, team_id: int
+) -> MatchRoundLink:
+    link = MatchRoundLink(match_id=match_id, round_id=round_id, team_id=team_id)
+    session.add(link)
+    session.flush()
+    return link

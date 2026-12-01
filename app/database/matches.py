@@ -3,7 +3,7 @@ from sqlmodel import Session, or_, select
 
 from app.database import rounds as db_rounds
 from app.models.flight import Flight
-from app.models.match import Match, MatchData
+from app.models.match import Match, MatchCreate, MatchData, MatchUpdate
 from app.models.team import Team
 
 
@@ -85,3 +85,51 @@ def get_matches_for_teams(session: Session, team_ids: list[int]) -> list[MatchDa
         )
     ).all()
     return get_matches_by_ids(session=session, match_ids=match_ids)
+
+
+def get_match_ids(
+    session: Session, team_id: int | None = None, offset: int = 0, limit: int = 100
+) -> list[int]:
+    if team_id:  # limit to specific team
+        # NOTE: Python `or` between SQL expressions only applies the second
+        # condition (away team). Kept as-is in this refactor; see the strict
+        # xfail test_read_matches_for_home_team.
+        query = select(Match.id).where(
+            Match.home_team_id == team_id or Match.away_team_id == team_id
+        )
+    else:
+        query = select(Match.id)
+    return list(session.exec(query.offset(offset).limit(limit)).all())
+
+
+def get_match(session: Session, match_id: int) -> Match | None:
+    return session.get(Match, match_id)
+
+
+def create_match(session: Session, match: MatchCreate) -> Match:
+    match_db = Match.model_validate(match)
+    session.add(match_db)
+    session.flush()
+    session.refresh(match_db)
+    return match_db
+
+
+def update_match(session: Session, match_id: int, match: MatchUpdate) -> Match | None:
+    match_db = get_match(session, match_id)
+    if match_db is None:
+        return None
+    for key, value in match.model_dump(exclude_unset=True).items():
+        setattr(match_db, key, value)
+    session.add(match_db)
+    session.flush()
+    session.refresh(match_db)
+    return match_db
+
+
+def delete_match(session: Session, match_id: int) -> Match | None:
+    match_db = get_match(session, match_id)
+    if match_db is None:
+        return None
+    session.delete(match_db)
+    session.flush()
+    return match_db

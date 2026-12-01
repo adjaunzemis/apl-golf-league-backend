@@ -4,19 +4,18 @@ from http import HTTPStatus
 from fastapi import APIRouter, Depends, Query
 from fastapi.exceptions import HTTPException
 from pydantic import model_validator
-from sqlmodel import Session, select
+from sqlmodel import Session
 
+from app.database import courses as db_courses
 from app.database import flights as db_flights
+from app.database import golfers as db_golfers
 from app.database import matches as db_matches
+from app.database import rounds as db_rounds
 from app.database import teams as db_teams
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
-from app.models.flight import Flight
-from app.models.golfer import Golfer
-from app.models.hole import Hole
 from app.models.hole_result import HoleResult
 from app.models.match import (
-    Match,
     MatchCreate,
     MatchData,
     MatchDataWithCount,
@@ -25,11 +24,7 @@ from app.models.match import (
     MatchValidationRequest,
     MatchValidationResponse,
 )
-from app.models.match_round_link import MatchRoundLink
 from app.models.round import Round, RoundType, ScoringType
-from app.models.round_golfer_link import RoundGolferLink
-from app.models.team import Team
-from app.models.tee import Tee
 from app.models.user import User
 from app.utilities import scoring
 from app.utilities.apl_handicap_system import APLHandicapSystem
@@ -83,15 +78,9 @@ async def read_matches(
     limit: int = Query(default=100, le=100),
 ):
     # Process query parameters to limit results
-    if team_id:  # limit to specific team
-        match_ids = session.exec(
-            select(Match.id)
-            .where(Match.home_team_id == team_id or Match.away_team_id == team_id)
-            .offset(offset)
-            .limit(limit)
-        ).all()
-    else:  # no extra limitations
-        match_ids = session.exec(select(Match.id).offset(offset).limit(limit)).all()
+    match_ids = db_matches.get_match_ids(
+        session, team_id=team_id, offset=offset, limit=limit
+    )
 
     # Return count of relevant matches from database and match data list
     return MatchDataWithCount(
@@ -137,8 +126,7 @@ async def create_match(
             detail=f"Unable to find away team with id: {match.away_team_id}",
         )
 
-    match_db = Match.model_validate(match)
-    session.add(match_db)
+    match_db = db_matches.create_match(session, match)
     session.commit()
     session.refresh(match_db)
 
@@ -167,15 +155,10 @@ async def update_match(
             detail=f"User '{current_user.name}' not authorized to update matches",
         )
 
-    match_db = session.get(Match, match_id)
+    match_db = db_matches.update_match(session, match_id, match)
     if not match_db:
         raise HTTPException(status_code=404, detail="Match not found")
 
-    match_data = match.model_dump(exclude_unset=True)
-    for key, value in match_data.items():
-        setattr(match_db, key, value)
-
-    session.add(match_db)
     session.commit()
     session.refresh(match_db)
 
@@ -195,11 +178,10 @@ async def delete_match(
             detail=f"User '{current_user.name}' not authorized to delete matches",
         )
 
-    match_db = session.get(Match, match_id)
+    match_db = db_matches.delete_match(session, match_id)
     if not match_db:
         raise HTTPException(status_code=404, detail="Match not found")
 
-    session.delete(match_db)
     session.commit()
 
     # TODO: Delete related resources (match-round-links)
@@ -222,7 +204,7 @@ async def post_match_rounds(
         )
     ahs = APLHandicapSystem()
 
-    match_db = session.get(Match, match_input.match_id)
+    match_db = db_matches.get_match(session, match_input.match_id)
     if not match_db:
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND,
@@ -234,18 +216,14 @@ async def post_match_rounds(
             detail=f"Match input (week={match_input.week}) does not match database (week={match_db.week})",
         )
 
-    flight_db = session.get(Flight, match_input.flight_id)
+    flight_db = db_flights.get_by_id(session, match_input.flight_id)
     if not flight_db:
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND,
             detail=f"Flight (id={match_input.flight_id}) not found",
         )
 
-    match_rounds_db = session.exec(
-        select(Round)
-        .join(MatchRoundLink, onclause=MatchRoundLink.round_id == Round.id)
-        .where(MatchRoundLink.match_id == match_input.match_id)
-    ).all()
+    match_rounds_db = db_rounds.find_match_rounds(session, match_input.match_id)
     if len(match_rounds_db) > 0:
         raise HTTPException(
             status_code=HTTPStatus.NOT_ACCEPTABLE,
@@ -255,7 +233,7 @@ async def post_match_rounds(
     for round_input in match_input.rounds:
         golfers_db = []
         for golfer_id in round_input.golfer_ids:
-            golfer_db = session.get(Golfer, golfer_id)
+            golfer_db = db_golfers.get_by_id(session, golfer_id)
             if not golfer_db:
                 raise HTTPException(
                     status_code=HTTPStatus.NOT_FOUND,
@@ -263,50 +241,45 @@ async def post_match_rounds(
                 )
             golfers_db.append(golfer_db)
 
-        team_db = session.get(Team, round_input.team_id)
+        team_db = db_teams.get_by_id(session, round_input.team_id)
         if not team_db:
             raise HTTPException(
                 status_code=HTTPStatus,
                 detail=f"Team (id={round_input.team_id}) not found",
             )
 
-        tee_db = session.get(Tee, round_input.tee_id)
+        tee_db = db_courses.get_tee(session, round_input.tee_id)
         if not tee_db:
             raise HTTPException(
                 status_code=HTTPStatus.NOT_FOUND,
                 detail=f"Tee (id={round_input.tee_id}) not found",
             )
 
-        round_db = Round(
-            tee_id=tee_db.id,
-            type=RoundType.FLIGHT,
-            scoring_type=ScoringType.INDIVIDUAL,
-            date_played=match_input.date_played,
-            date_updated=datetime.today(),
+        round_db = db_rounds.create_round(
+            session,
+            Round(
+                tee_id=tee_db.id,
+                type=RoundType.FLIGHT,
+                scoring_type=ScoringType.INDIVIDUAL,
+                date_played=match_input.date_played,
+                date_updated=datetime.today(),
+            ),
         )
-        session.add(round_db)
-        session.commit()
-        session.refresh(round_db)
 
-        match_round_link_db = MatchRoundLink(
-            match_id=match_db.id, round_id=round_db.id, team_id=team_db.id
+        db_rounds.add_round_to_match(
+            session, match_id=match_db.id, round_id=round_db.id, team_id=team_db.id
         )
-        session.add(match_round_link_db)
-        session.commit()
-        session.refresh(match_round_link_db)
 
         for golfer_db in golfers_db:
-            round_golfer_link_db = RoundGolferLink(
+            db_rounds.add_round_golfer(
+                session,
                 round_id=round_db.id,
                 golfer_id=golfer_db.id,
                 playing_handicap=round_input.golfer_playing_handicap,
             )
-            session.add(round_golfer_link_db)
-        session.commit()
-        session.refresh(round_golfer_link_db)
 
         for hole_result_input in round_input.holes:
-            hole_db = session.get(Hole, hole_result_input.hole_id)
+            hole_db = db_courses.get_hole(session, hole_result_input.hole_id)
             if not hole_db:
                 raise HTTPException(
                     status_code=HTTPStatus.NOT_FOUND,
@@ -330,11 +303,17 @@ async def post_match_rounds(
                 ),
                 net_score=(hole_result_input.gross_score - handicap_strokes),
             )
-            session.add(hole_result_db)
+            db_rounds.add_hole_result(session, hole_result_db)
 
-    match_db.home_score = match_input.home_score
-    match_db.away_score = match_input.away_score
-    session.add(match_db)
+    db_matches.update_match(
+        session,
+        match_db.id,
+        MatchUpdate(
+            home_score=match_input.home_score, away_score=match_input.away_score
+        ),
+    )
+
+    # Commit all rounds and the match score together
     session.commit()
 
     return db_matches.get_matches_by_ids(
