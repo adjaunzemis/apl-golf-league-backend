@@ -1,0 +1,341 @@
+import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+
+from app.api import app
+from app.dependencies import get_current_user
+from app.models.course import Course
+from app.models.golfer import Golfer, GolferAffiliation
+from app.models.payment import (
+    LeagueDues,
+    LeagueDuesPayment,
+    LeagueDuesType,
+    PaymentMethod,
+    TournamentEntryFeePayment,
+    TournamentEntryFeeType,
+)
+from app.models.tournament import Tournament
+from app.models.user import User
+
+
+@pytest.fixture()
+def client_treasurer(client_admin: TestClient):
+    """A client whose user may view and edit payments."""
+    app.dependency_overrides[get_current_user] = lambda: User(
+        username="treasurer", is_admin=False, disabled=False, edit_payments=True
+    )
+    return client_admin
+
+
+@pytest.fixture()
+def golfers(session: Session) -> list[Golfer]:
+    golfers = [
+        Golfer(
+            name="Alice",
+            affiliation=GolferAffiliation.APL_EMPLOYEE,
+            email="alice@example.com",
+        ),
+        Golfer(name="Bob", affiliation=GolferAffiliation.APL_RETIREE),
+    ]
+    session.add_all(golfers)
+    session.commit()
+    return golfers
+
+
+@pytest.fixture()
+def dues(session: Session, golfers: list[Golfer]) -> LeagueDuesPayment:
+    session.add_all(
+        [
+            LeagueDues(year=2024, type=LeagueDuesType.FLIGHT_DUES, amount=40.0),
+            LeagueDues(
+                year=2024, type=LeagueDuesType.TOURNAMENT_ONLY_DUES, amount=20.0
+            ),
+            LeagueDues(year=2023, type=LeagueDuesType.FLIGHT_DUES, amount=35.0),
+        ]
+    )
+    payment = LeagueDuesPayment(
+        golfer_id=golfers[0].id,
+        year=2024,
+        type=LeagueDuesType.FLIGHT_DUES,
+        amount_due=40.0,
+    )
+    session.add(payment)
+    session.commit()
+    return payment
+
+
+@pytest.fixture()
+def tournament(session: Session) -> Tournament:
+    course = Course(name="Course", year=2024)
+    session.add(course)
+    session.flush()
+    tournament = Tournament(
+        name="Tournament",
+        course_id=course.id,
+        year=2024,
+        members_entry_fee=50.0,
+        non_members_entry_fee=60.0,
+    )
+    session.add(tournament)
+    session.commit()
+    return tournament
+
+
+@pytest.fixture()
+def fee(
+    session: Session, golfers: list[Golfer], tournament: Tournament
+) -> TournamentEntryFeePayment:
+    payment = TournamentEntryFeePayment(
+        golfer_id=golfers[0].id,
+        year=2024,
+        tournament_id=tournament.id,
+        type=TournamentEntryFeeType.MEMBER_FEE,
+        amount_due=50.0,
+    )
+    session.add(payment)
+    session.commit()
+    return payment
+
+
+def paypal_transaction(**kwargs) -> dict:
+    return {
+        "amount": 100.0,
+        "description": "Dues",
+        "resource_id": "PAYPAL-123",
+        "update_time": "2024-04-01T12:00:00Z",
+        "payer_name": "Alice",
+        "payer_email": "alice@example.com",
+        **kwargs,
+    }
+
+
+# --- League dues ---------------------------------------------------------------
+
+
+def test_read_league_dues_amounts(dues, client_unauthorized: TestClient):
+    response = client_unauthorized.get("/payments/dues/amounts", params={"year": 2024})
+    assert response.status_code == status.HTTP_200_OK
+    assert sorted(d["amount"] for d in response.json()) == [20.0, 40.0]
+
+
+def test_read_league_dues_payment_info(dues, client_unauthorized: TestClient):
+    response = client_unauthorized.get("/payments/dues/info", params={"year": 2024})
+    assert response.status_code == status.HTTP_200_OK
+    (info,) = response.json()
+    assert info["id"] == dues.id
+    assert info["golfer_name"] == "Alice"
+    assert info["amount_due"] == 40.0
+    assert info["is_paid"] is False
+    assert "golfer_email" not in info
+
+
+def test_read_league_dues_payment_data(dues, client_treasurer: TestClient):
+    response = client_treasurer.get("/payments/dues/data", params={"year": 2024})
+    assert response.status_code == status.HTTP_200_OK
+    (data,) = response.json()
+    assert data["golfer_name"] == "Alice"
+    assert data["golfer_email"] == "alice@example.com"
+
+
+def test_read_league_dues_payment_data_requires_permission(
+    dues, client_admin: TestClient
+):
+    response = client_admin.get("/payments/dues/data", params={"year": 2024})
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_update_league_dues_payment(
+    dues, session: Session, client_treasurer: TestClient
+):
+    response = client_treasurer.patch(
+        f"/payments/dues/{dues.id}",
+        json={"amount_paid": 40.0, "is_paid": True, "comment": "Cash"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["is_paid"] is True
+
+    session.rollback()  # committed changes survive a rollback
+    payment = session.get(LeagueDuesPayment, dues.id)
+    assert payment.is_paid
+    assert payment.comment == "Cash"
+
+
+def test_update_league_dues_payment_not_found(client_treasurer: TestClient):
+    response = client_treasurer.patch("/payments/dues/99999", json={"is_paid": True})
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_update_league_dues_payment_requires_permission(dues, client_admin: TestClient):
+    response = client_admin.patch(f"/payments/dues/{dues.id}", json={"is_paid": True})
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_post_league_dues_paypal_transaction(
+    dues, golfers, session: Session, client_unauthorized: TestClient
+):
+    response = client_unauthorized.post(
+        "/payments/dues",
+        json=paypal_transaction(
+            year=2024,
+            items=[
+                # Existing payment record
+                {
+                    "id": dues.id,
+                    "golfer_id": golfers[0].id,
+                    "type": LeagueDuesType.FLIGHT_DUES,
+                },
+                # New payment record
+                {
+                    "golfer_id": golfers[1].id,
+                    "type": LeagueDuesType.TOURNAMENT_ONLY_DUES,
+                },
+            ],
+        ),
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    session.rollback()
+    payments = {
+        p.golfer_id: p
+        for p in session.exec(
+            select(LeagueDuesPayment).where(LeagueDuesPayment.year == 2024)
+        ).all()
+    }
+    first, second = payments[golfers[0].id], payments[golfers[1].id]
+    for payment in (first, second):
+        assert payment.is_paid
+        assert payment.amount_paid == payment.amount_due
+        assert payment.method == PaymentMethod.PAYPAL
+        assert "PAYPAL-123" in payment.comment
+    assert second.amount_due == 20.0
+    assert first.linked_payment_id is None
+    assert second.linked_payment_id == first.id
+
+
+def test_post_league_dues_paypal_transaction_keeps_earlier_items_on_error(
+    dues, golfers, session: Session, client_unauthorized: TestClient
+):
+    # The second item has no dues amount configured for 2023 tournament-only
+    # dues, so it fails. Items are committed one at a time, so the first item
+    # stays recorded as paid.
+    response = client_unauthorized.post(
+        "/payments/dues",
+        json=paypal_transaction(
+            year=2023,
+            items=[
+                {"golfer_id": golfers[0].id, "type": LeagueDuesType.FLIGHT_DUES},
+                {
+                    "golfer_id": golfers[1].id,
+                    "type": LeagueDuesType.TOURNAMENT_ONLY_DUES,
+                },
+            ],
+        ),
+    )
+    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+
+    session.rollback()
+    payments_2023 = session.exec(
+        select(LeagueDuesPayment).where(LeagueDuesPayment.year == 2023)
+    ).all()
+    assert [(p.golfer_id, p.is_paid) for p in payments_2023] == [(golfers[0].id, True)]
+
+
+# --- Tournament entry fees -----------------------------------------------------
+
+
+def test_read_tournament_entry_fee_payment_info(
+    fee, tournament, client_unauthorized: TestClient
+):
+    response = client_unauthorized.get(f"/payments/fees/info/{tournament.id}")
+    assert response.status_code == status.HTTP_200_OK
+    (info,) = response.json()
+    assert info["id"] == fee.id
+    assert info["golfer_name"] == "Alice"
+    assert info["tournament_id"] == tournament.id
+    assert info["amount_due"] == 50.0
+
+
+def test_read_tournament_entry_fee_payment_data(
+    fee, tournament, client_treasurer: TestClient
+):
+    response = client_treasurer.get(f"/payments/fees/data/{tournament.id}")
+    assert response.status_code == status.HTTP_200_OK
+    (data,) = response.json()
+    assert data["golfer_email"] == "alice@example.com"
+
+
+def test_read_tournament_entry_fee_payment_data_requires_permission(
+    fee, tournament, client_admin: TestClient
+):
+    response = client_admin.get(f"/payments/fees/data/{tournament.id}")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_update_tournament_entry_fee_payment(
+    fee, session: Session, client_treasurer: TestClient
+):
+    response = client_treasurer.patch(
+        f"/payments/fees/{fee.id}", json={"amount_paid": 50.0, "is_paid": True}
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["is_paid"] is True
+
+    session.rollback()
+    assert session.get(TournamentEntryFeePayment, fee.id).is_paid
+
+
+def test_update_tournament_entry_fee_payment_not_found(client_treasurer: TestClient):
+    response = client_treasurer.patch("/payments/fees/99999", json={"is_paid": True})
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_post_tournament_entry_fee_paypal_transaction(
+    fee, golfers, tournament, session: Session, client_unauthorized: TestClient
+):
+    response = client_unauthorized.post(
+        "/payments/fees",
+        json=paypal_transaction(
+            year=2024,
+            tournament_id=tournament.id,
+            items=[
+                {
+                    "id": fee.id,
+                    "golfer_id": golfers[0].id,
+                    "type": TournamentEntryFeeType.MEMBER_FEE,
+                },
+                {
+                    "golfer_id": golfers[1].id,
+                    "type": TournamentEntryFeeType.NON_MEMBER_FEE,
+                },
+            ],
+        ),
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    session.rollback()
+    payments = {
+        p.golfer_id: p for p in session.exec(select(TournamentEntryFeePayment)).all()
+    }
+    first, second = payments[golfers[0].id], payments[golfers[1].id]
+    assert first.is_paid and second.is_paid
+    assert first.amount_due == 50.0
+    assert second.amount_due == 60.0  # non-member fee
+    assert second.method == PaymentMethod.PAYPAL
+    assert second.linked_payment_id == first.id
+
+
+def test_post_tournament_entry_fee_paypal_transaction_unknown_tournament(
+    golfers, client_unauthorized: TestClient
+):
+    response = client_unauthorized.post(
+        "/payments/fees",
+        json=paypal_transaction(
+            year=2024,
+            tournament_id=99999,
+            items=[
+                {"golfer_id": golfers[0].id, "type": TournamentEntryFeeType.MEMBER_FEE}
+            ],
+        ),
+    )
+    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
