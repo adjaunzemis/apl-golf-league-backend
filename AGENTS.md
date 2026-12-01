@@ -44,6 +44,17 @@ Defines architecture, conventions, and expectations for backend development.
 - Returns domain models, not raw queries
 - Keep queries simple and readable
 
+### Conventions (`app/database/`)
+- One module per aggregate (e.g. `app/database/seasons.py`); engine and session setup live in `app/database/session.py`
+- Functions take `session: Session` as the first positional argument and have explicit return types
+- Return SQLModel tables or `APLGLBaseModel` read models; return `None` for not found
+- Never raise `HTTPException` or import FastAPI; the caller maps results to HTTP status codes
+- Writes call `session.flush()` (and `session.refresh()` when needed), never `session.commit()`
+- The caller (router or task) owns the transaction: it calls `session.commit()` once per unit of work, then `session.refresh()` on any object it returns
+- Callers import the module, not single functions: `from app.database import seasons as db_seasons`
+- Every function has tests in `tests/database/test_database_<module>.py`; write endpoints have a commit check in `tests/routers/test_router_persistence.py`
+- Exception: the standalone scripts (`app/init_apl_database.py`, `app/add_test_entries_to_database.py`, `app/validate_database_entries.py`) are not converted
+
 ---
 
 ## 🧱 Models
