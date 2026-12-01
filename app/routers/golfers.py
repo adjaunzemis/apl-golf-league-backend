@@ -15,6 +15,7 @@ from app.models.golfer import (
     GolferStatistics,
     GolferUpdate,
 )
+from app.models.responses import OkResponse
 from app.models.user import User
 from app.utilities.dates import default_handicap_window
 
@@ -172,7 +173,7 @@ def update_golfer(
     return golfer_db
 
 
-@router.delete("/{golfer_id}")
+@router.delete("/{golfer_id}", response_model=OkResponse)
 def delete_golfer(
     *,
     session: Session = Depends(get_sql_db_session),

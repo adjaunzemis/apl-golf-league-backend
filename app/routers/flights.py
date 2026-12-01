@@ -13,8 +13,20 @@ from app.database.exceptions import NotFoundError
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.composite import FlightData
-from app.models.flight import FlightCreate, FlightInfo, FlightRead
+from app.models.division import FlightDivision
+from app.models.flight import (
+    FlightCreate,
+    FlightFreeAgentGolfer,
+    FlightGolfer,
+    FlightInfo,
+    FlightRead,
+    FlightStandings,
+    FlightStatistics,
+    FlightTeam,
+)
 from app.models.match import MatchSummary
+from app.models.responses import OkResponse
+from app.models.team import TeamRead
 from app.models.user import User
 from app.tasks.matches import initialize_matches_for_flight
 
@@ -111,7 +123,7 @@ def update_flight(
     return save_flight(session=session, flight_data=flight)
 
 
-@router.delete("/{flight_id}")
+@router.delete("/{flight_id}", response_model=OkResponse)
 def delete_flight(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -143,7 +155,7 @@ def save_flight(*, session: Session, flight_data: FlightCreate) -> FlightRead:
     return flight_db
 
 
-@router.get("/info/{flight_id}")
+@router.get("/info/{flight_id}", response_model=FlightInfo)
 def get_info(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -152,7 +164,7 @@ def get_info(
     return db_flights.get_info(session=session, flight_id=flight_id)
 
 
-@router.get("/divisions/{flight_id}")
+@router.get("/divisions/{flight_id}", response_model=list[FlightDivision])
 def get_divisions(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -161,7 +173,7 @@ def get_divisions(
     return db_flights.get_divisions(session=session, flight_id=flight_id)
 
 
-@router.get("/teams/{flight_id}")
+@router.get("/teams/{flight_id}", response_model=list[FlightTeam])
 def get_teams(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -170,7 +182,7 @@ def get_teams(
     return db_flights.get_teams(session=session, flight_id=flight_id)
 
 
-@router.get("/substitutes/{flight_id}")
+@router.get("/substitutes/{flight_id}", response_model=list[FlightGolfer])
 def get_substitutes(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -179,7 +191,7 @@ def get_substitutes(
     return db_flights.get_substitutes(session=session, flight_id=flight_id)
 
 
-@router.get("/free-agents/{flight_id}")
+@router.get("/free-agents/{flight_id}", response_model=list[FlightFreeAgentGolfer])
 def get_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -188,7 +200,7 @@ def get_free_agents(
     return db_flights.get_free_agents(session=session, flight_id=flight_id)
 
 
-@router.get("/matches/{flight_id}")
+@router.get("/matches/{flight_id}", response_model=list[MatchSummary])
 def get_matches(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -197,7 +209,7 @@ def get_matches(
     return db_flights.get_match_summaries(session=session, flight_id=flight_id)
 
 
-@router.get("/standings/{flight_id}")
+@router.get("/standings/{flight_id}", response_model=FlightStandings)
 def get_standings(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -206,7 +218,7 @@ def get_standings(
     return db_flights.get_standings(session=session, flight_id=flight_id)
 
 
-@router.get("/statistics/{flight_id}")
+@router.get("/statistics/{flight_id}", response_model=FlightStatistics)
 def get_statistics(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -220,7 +232,7 @@ class MoveTeamRequest(APLGLBaseModel):
     flight_id: int
 
 
-@router.patch("/move-team")
+@router.patch("/move-team", response_model=TeamRead)
 def move_team(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -315,7 +327,7 @@ class InitializeScheduleRequest(APLGLBaseModel):
     force: bool = False
 
 
-@router.post("/initialize-schedule")
+@router.post("/initialize-schedule", response_model=list[list[int | None]])
 def initialize_schedule(
     request: InitializeScheduleRequest, session: Session = Depends(get_sql_db_session)
 ):

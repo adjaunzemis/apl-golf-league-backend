@@ -14,16 +14,26 @@ from app.database.exceptions import NotFoundError
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.composite import TournamentData
+from app.models.division import TournamentDivision
 from app.models.hole_result import HoleResult
-from app.models.round import Round, RoundSummary, RoundType, ScoringType
+from app.models.responses import OkResponse
+from app.models.round import Round, RoundResults, RoundSummary, RoundType, ScoringType
 from app.models.tournament import (
     TournamentCreate,
+    TournamentFreeAgent,
     TournamentInfo,
     TournamentRead,
+    TournamentStandings,
+    TournamentStatistics,
+    TournamentTeam,
 )
 from app.models.user import User
 from app.routers.matches import RoundInput
-from app.tasks.tournaments import compile_tournament_handicaps
+from app.tasks.tournaments import (
+    TournamentGolferHandicapData,
+    TournamentTeamHandicapData,
+    compile_tournament_handicaps,
+)
 from app.utilities.apl_handicap_system import APLHandicapSystem
 
 router = APIRouter(prefix="/tournaments", tags=["Tournaments"])
@@ -121,7 +131,7 @@ def update_tournament(
     return save_tournament(session=session, tournament_data=tournament)
 
 
-@router.delete("/{tournament_id}")
+@router.delete("/{tournament_id}", response_model=OkResponse)
 def delete_tournament(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -254,7 +264,7 @@ def post_tournament_rounds(
     )  # TODO: clean up implementation of response
 
 
-@router.get("/info/{tournament_id}")
+@router.get("/info/{tournament_id}", response_model=TournamentInfo)
 def get_info(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -263,7 +273,7 @@ def get_info(
     return db_tournaments.get_info(session=session, tournament_id=tournament_id)
 
 
-@router.get("/divisions/{tournament_id}")
+@router.get("/divisions/{tournament_id}", response_model=list[TournamentDivision])
 def get_divisions(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -272,7 +282,7 @@ def get_divisions(
     return db_tournaments.get_divisions(session=session, tournament_id=tournament_id)
 
 
-@router.get("/teams/{tournament_id}")
+@router.get("/teams/{tournament_id}", response_model=list[TournamentTeam])
 def get_teams(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -281,7 +291,7 @@ def get_teams(
     return db_tournaments.get_teams(session=session, tournament_id=tournament_id)
 
 
-@router.get("/free-agents/{tournament_id}")
+@router.get("/free-agents/{tournament_id}", response_model=list[TournamentFreeAgent])
 def get_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -290,7 +300,7 @@ def get_free_agents(
     return db_tournaments.get_free_agents(session=session, tournament_id=tournament_id)
 
 
-@router.get("/rounds/{tournament_id}")
+@router.get("/rounds/{tournament_id}", response_model=list[RoundSummary])
 def get_rounds(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -301,7 +311,7 @@ def get_rounds(
     )
 
 
-@router.get("/team-rounds/{team_id}")
+@router.get("/team-rounds/{team_id}", response_model=list[RoundResults])
 def get_rounds_for_team(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -310,7 +320,7 @@ def get_rounds_for_team(
     return db_tournaments.get_rounds_for_team(session=session, team_id=team_id)
 
 
-@router.get("/standings/{tournament_id}")
+@router.get("/standings/{tournament_id}", response_model=TournamentStandings)
 def get_standings(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -319,7 +329,7 @@ def get_standings(
     return db_tournaments.get_standings(session=session, tournament_id=tournament_id)
 
 
-@router.get("/statistics/{tournament_id}")
+@router.get("/statistics/{tournament_id}", response_model=TournamentStatistics)
 def get_statistics(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -328,7 +338,12 @@ def get_statistics(
     return db_tournaments.get_statistics(session=session, tournament_id=tournament_id)
 
 
-@router.get("/handicaps/{tournament_id}")
+@router.get(
+    "/handicaps/{tournament_id}",
+    response_model=tuple[
+        list[TournamentGolferHandicapData], list[TournamentTeamHandicapData]
+    ],
+)
 def get_handicaps(
     *,
     session: Session = Depends(get_sql_db_session),

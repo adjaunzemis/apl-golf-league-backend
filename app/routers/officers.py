@@ -5,6 +5,7 @@ from sqlmodel import Session
 from app.database import officers as db_officers
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.officer import OfficerCreate, OfficerRead, OfficerUpdate
+from app.models.responses import OkResponse
 from app.models.user import User
 
 router = APIRouter(prefix="/officers", tags=["Officers"])
@@ -56,7 +57,7 @@ def update_officer(
     return officer_db
 
 
-@router.delete("/{officer_id}")
+@router.delete("/{officer_id}", response_model=OkResponse)
 def delete_officer(
     *,
     session: Session = Depends(get_sql_db_session),

@@ -16,6 +16,7 @@ from app.models.hole_result import (
     HoleResultSubmissionResponse,
     HoleResultUpdate,
 )
+from app.models.responses import OkResponse
 from app.models.round import (
     Round,
     RoundCreate,
@@ -105,7 +106,7 @@ def update_round(
     return round_db
 
 
-@router.delete("/{round_id}")
+@router.delete("/{round_id}", response_model=OkResponse)
 def delete_round(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -168,7 +169,7 @@ def update_hole_result(
     return hole_result_db
 
 
-@router.delete("/hole_results/{hole_result_id}")
+@router.delete("/hole_results/{hole_result_id}", response_model=OkResponse)
 def delete_hole_result(
     *,
     session: Session = Depends(get_sql_db_session),
