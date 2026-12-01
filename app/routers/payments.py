@@ -204,11 +204,11 @@ def post_league_dues_paypal_transaction(
             # Cache first payment id of group of items
             if first_item_payment_id is None:
                 first_item_payment_id = payment_db.id
-    except:
+    except Exception as e:
         raise HTTPException(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             detail="Unexpected error processing PayPal transaction - please contact treasurer or webmaster!",
-        )
+        ) from e
 
 
 @router.patch("/dues/{payment_id}", response_model=LeagueDuesPaymentRead)
@@ -354,11 +354,11 @@ def post_tournament_entry_fee_paypal_transaction(
             # Cache first payment id of group of items
             if first_item_payment_id is None:
                 first_item_payment_id = payment_db.id
-    except:
+    except Exception as e:
         raise HTTPException(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             detail="Unexpected error processing PayPal transaction - please contact treasurer or webmaster!",
-        )
+        ) from e
 
 
 @router.patch("/fees/{payment_id}", response_model=TournamentEntryFeePaymentRead)

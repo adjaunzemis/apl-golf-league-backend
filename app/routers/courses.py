@@ -169,7 +169,7 @@ def save_course(*, session: Session, course_data: CourseData) -> CourseRead:
         course_db = db_courses.upsert_course(session, course_data)
     except NotFoundError as e:
         session.rollback()
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e)) from e
     session.commit()
     session.refresh(course_db)
     return course_db

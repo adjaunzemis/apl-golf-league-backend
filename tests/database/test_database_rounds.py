@@ -23,7 +23,7 @@ from tests.league_fixture import League
 def test_get_rounds_by_id(session: Session, num_rounds: int, query_ids: list[int]):
     # Initialize database with round entries
     rounds: list[Round] = []
-    for idx in range(num_rounds):
+    for _ in range(num_rounds):
         rnd = Round(
             tee_id=1,
             type=RoundType.FLIGHT,

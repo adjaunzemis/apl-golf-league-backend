@@ -137,7 +137,7 @@ def save_flight(*, session: Session, flight_data: FlightCreate) -> FlightRead:
         flight_db = db_flights.upsert_flight(session, flight_data)
     except NotFoundError as e:
         session.rollback()
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e)) from e
     session.commit()
     session.refresh(flight_db)
     return flight_db
@@ -343,4 +343,4 @@ def initialize_schedule(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"{e}"
-        )
+        ) from e

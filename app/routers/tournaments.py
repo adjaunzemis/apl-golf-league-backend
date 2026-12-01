@@ -345,7 +345,7 @@ def save_tournament(
         tournament_db = db_tournaments.upsert_tournament(session, tournament_data)
     except NotFoundError as e:
         session.rollback()
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e)) from e
     session.commit()
     session.refresh(tournament_db)
     return tournament_db
