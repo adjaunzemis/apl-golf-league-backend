@@ -2,7 +2,8 @@ import pytest
 from sqlmodel import Session
 
 from app.database import courses as db_course
-from app.models.course import Course
+from app.database.exceptions import NotFoundError
+from app.models.course import Course, CourseData, HoleData, TeeData, TrackData
 from app.models.hole import Hole
 from app.models.tee import Tee, TeeGender
 from app.models.track import Track
@@ -202,3 +203,144 @@ def test_get_course_data_by_tee_id(session_woodholme: Session):
 def test_get_course_data_by_tee_id_invalid_tee_id(session: Session):
     with pytest.raises(ValueError):
         db_course.get_course_data_by_tee_id(session=session, tee_id=1)
+
+
+# --- Lookups, delete and nested upserts ----------------------------------------
+
+
+@pytest.fixture()
+def nested(session: Session) -> tuple[Course, Track, Tee, Hole]:
+    course = Course(name="Nested", year=2024)
+    session.add(course)
+    session.flush()
+    track = Track(name="Front", course_id=course.id)
+    session.add(track)
+    session.flush()
+    tee = Tee(
+        name="Blue", gender=TeeGender.MENS, rating=35.5, slope=125, track_id=track.id
+    )
+    session.add(tee)
+    session.flush()
+    hole = Hole(number=1, par=4, yardage=400, stroke_index=1, tee_id=tee.id)
+    session.add(hole)
+    session.commit()
+    return course, track, tee, hole
+
+
+def test_get_courses_course_and_tee(session: Session, nested):
+    course, _, tee, _ = nested
+    assert [c.id for c in db_course.get_courses(session)] == [course.id]
+    assert db_course.get_course(session, course.id).name == "Nested"
+    assert db_course.get_course(session, 99999) is None
+    assert db_course.get_tee(session, tee.id).name == "Blue"
+    assert db_course.get_tee(session, 99999) is None
+
+
+def test_find_course_by_name_and_year(session: Session, nested):
+    course = nested[0]
+    found = db_course.find_course_by_name_and_year(session, "Nested", 2024)
+    assert found.id == course.id
+    assert db_course.find_course_by_name_and_year(session, "Nested", 2023) is None
+    assert (
+        db_course.find_course_by_name_and_year(
+            session, "Nested", 2024, exclude_course_id=course.id
+        )
+        is None
+    )
+
+
+def test_delete_course(session: Session, nested):
+    course = nested[0]
+    assert db_course.delete_course(session, course.id).id == course.id
+    assert db_course.get_course(session, course.id) is None
+    assert db_course.delete_course(session, 99999) is None
+
+
+def test_upsert_course_creates_course_without_children(session: Session):
+    course = db_course.upsert_course(session, CourseData(name="New", year=2025))
+    assert course.id is not None
+    assert course.tracks == []
+
+
+def test_upsert_course_updates_nested_records(session: Session, nested):
+    course, track, tee, hole = nested
+    db_course.upsert_course(
+        session,
+        CourseData(
+            id=course.id,
+            name="Nested",
+            year=2024,
+            phone="555-0100",
+            tracks=[
+                TrackData(
+                    id=track.id,
+                    name="Front Nine",
+                    tees=[
+                        TeeData(
+                            id=tee.id,
+                            name="Blue",
+                            gender=TeeGender.MENS,
+                            rating=36.0,
+                            slope=126,
+                            holes=[
+                                HoleData(id=hole.id, number=1, par=5, stroke_index=1),
+                                HoleData(number=2, par=3, stroke_index=2),
+                            ],
+                        )
+                    ],
+                )
+            ],
+        ),
+    )
+    session.expire_all()
+    assert db_course.get_course(session, course.id).phone == "555-0100"
+    assert session.get(Track, track.id).name == "Front Nine"
+    assert session.get(Tee, tee.id).rating == 36.0
+    assert sorted((h.number, h.par) for h in session.get(Tee, tee.id).holes) == [
+        (1, 5),
+        (2, 3),
+    ]
+
+
+@pytest.mark.parametrize("level", ["course", "track", "tee", "hole"])
+def test_upsert_course_missing_record_raises(session: Session, nested, level: str):
+    course, track, tee, hole = nested
+    ids = {"course": course.id, "track": track.id, "tee": tee.id, "hole": hole.id}
+    ids[level] = 99999
+    data = CourseData(
+        id=ids["course"],
+        name="Nested",
+        year=2024,
+        tracks=[
+            TrackData(
+                id=ids["track"],
+                name="Front",
+                tees=[
+                    TeeData(
+                        id=ids["tee"],
+                        name="Blue",
+                        gender=TeeGender.MENS,
+                        rating=35.5,
+                        slope=125,
+                        holes=[
+                            HoleData(id=ids["hole"], number=1, par=4, stroke_index=1)
+                        ],
+                    )
+                ],
+            )
+        ],
+    )
+    with pytest.raises(NotFoundError, match=rf"{level.title()} \(id=99999\) not found"):
+        db_course.upsert_course(session, data)
+
+
+def test_writes_do_not_commit(session: Session, nested):
+    course = nested[0]
+    db_course.upsert_course(
+        session, CourseData(id=course.id, name="Nested", year=2024, phone="555-0100")
+    )
+    db_course.upsert_course(session, CourseData(name="Uncommitted", year=2025))
+    session.rollback()
+    session.expire_all()
+    assert db_course.get_course(session, course.id).phone is None
+    assert db_course.find_course_by_name_and_year(session, "Uncommitted", 2025) is None

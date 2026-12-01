@@ -350,3 +350,239 @@ def test_read_course_with_data(session: Session, client_unauthorized: TestClient
         assert hole_data["tee_id"] == holes[hIdx].tee_id
         assert hole_data["tee_id"] == tee.id
         assert hole_data["id"] == holes[hIdx].id
+
+
+def course_payload(**overrides) -> dict:
+    payload = {
+        "name": "Nested Course",
+        "year": 2024,
+        "address": None,
+        "phone": None,
+        "website": None,
+        "tracks": [
+            {
+                "name": "Front",
+                "tees": [
+                    {
+                        "name": "Blue",
+                        "gender": TeeGender.MENS,
+                        "rating": 35.5,
+                        "slope": 125,
+                        "color": "blue",
+                        "holes": [
+                            {"number": n, "par": 4, "yardage": 400, "stroke_index": n}
+                            for n in (2, 1)
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+@pytest.fixture()
+def nested_course(session: Session) -> Course:
+    course = Course(name="Nested Course", year=2024)
+    session.add(course)
+    session.flush()
+    track = Track(name="Front", course_id=course.id)
+    session.add(track)
+    session.flush()
+    tee = Tee(
+        name="Blue",
+        gender=TeeGender.MENS,
+        rating=35.5,
+        slope=125,
+        color="blue",
+        track_id=track.id,
+    )
+    session.add(tee)
+    session.flush()
+    session.add_all(
+        [
+            Hole(number=n, par=4, yardage=400, stroke_index=n, tee_id=tee.id)
+            for n in (2, 1)
+        ]
+    )
+    session.commit()
+    return course
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AttributeError,
+    reason=(
+        "Pre-existing bug: creating a course with nested tracks/tees/holes fails "
+        "because Course.model_validate copies the nested TrackData objects into "
+        "the ORM relationship ('TrackData' object has no attribute "
+        "'_sa_instance_state')."
+    ),
+)
+def test_create_course_with_tracks_tees_and_holes(
+    session: Session, client_admin: TestClient
+):
+    response = client_admin.post("/courses/", json=course_payload())
+    assert response.status_code == status.HTTP_200_OK
+    course_id = response.json()["id"]
+
+    session.rollback()  # committed changes survive a rollback
+    course = session.get(Course, course_id)
+    (track,) = course.tracks
+    (tee,) = track.tees
+    assert track.name == "Front"
+    assert tee.name == "Blue"
+    assert sorted(h.number for h in tee.holes) == [1, 2]
+
+
+def test_create_course_duplicate(session: Session, client_admin: TestClient):
+    session.add(Course(name="Nested Course", year=2024))
+    session.commit()
+
+    response = client_admin.post("/courses/", json=course_payload())
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.json()["detail"] == "Course 'Nested Course (2024)' already exists"
+
+
+def test_read_course_sorts_holes(nested_course: Course, client_admin: TestClient):
+    response = client_admin.get(f"/courses/{nested_course.id}")
+    assert response.status_code == status.HTTP_200_OK
+    holes = response.json()["tracks"][0]["tees"][0]["holes"]
+    assert [h["number"] for h in holes] == [1, 2]
+
+
+def test_update_course_with_nested_data(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    course = nested_course
+    track = course.tracks[0]
+    tee = track.tees[0]
+    hole = next(h for h in tee.holes if h.number == 1)
+
+    payload = course_payload(
+        id=course.id,
+        address="1 Main St",
+        tracks=[
+            {
+                "id": track.id,
+                "name": "Front Nine",
+                "tees": [
+                    {
+                        "id": tee.id,
+                        "name": "Blue",
+                        "gender": TeeGender.MENS,
+                        "rating": 36.0,
+                        "slope": 126,
+                        "holes": [
+                            {
+                                "id": hole.id,
+                                "number": 1,
+                                "par": 5,
+                                "yardage": 500,
+                                "stroke_index": 1,
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    )
+    response = client_admin.put(f"/courses/{course.id}", json=payload)
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["address"] == "1 Main St"
+
+    session.rollback()
+    session.expire_all()
+    course = session.get(Course, course.id)
+    assert course.address == "1 Main St"
+    assert course.tracks[0].name == "Front Nine"
+    assert course.tracks[0].tees[0].rating == 36.0
+    updated_hole = session.get(Hole, hole.id)
+    assert (updated_hole.par, updated_hole.yardage) == (5, 500)
+
+
+def test_update_course_keeps_own_name_and_year(
+    nested_course: Course, client_admin: TestClient
+):
+    response = client_admin.put(
+        f"/courses/{nested_course.id}",
+        json=course_payload(id=nested_course.id, tracks=[], website="example.com"),
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["website"] == "example.com"
+
+
+def test_update_course_not_found(client_admin: TestClient):
+    response = client_admin.put("/courses/99999", json=course_payload(id=99999))
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Course not found"
+
+
+def test_update_course_nested_track_not_found(
+    nested_course: Course, client_admin: TestClient
+):
+    response = client_admin.put(
+        f"/courses/{nested_course.id}",
+        json=course_payload(
+            id=nested_course.id, tracks=[{"id": 99999, "name": "Ghost", "tees": []}]
+        ),
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Track (id=99999) not found"
+
+
+def test_update_course_unauthorized(client_non_admin: TestClient):
+    response = client_non_admin.put("/courses/1", json=course_payload(id=1))
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_read_courses_excludes_inactive(session: Session, client_admin: TestClient):
+    session.add_all(
+        [
+            Course(name="Alpha", year=2022),
+            Course(name="Alpha", year=2024),
+            Course(name="Beta", year=2023),
+        ]
+    )
+    session.commit()
+
+    active = client_admin.get("/courses/").json()
+    assert [(c["name"], c["year"]) for c in active] == [("Alpha", 2024), ("Beta", 2023)]
+
+    everything = client_admin.get("/courses/", params={"include_inactive": True}).json()
+    assert [(c["name"], c["year"]) for c in everything] == [
+        ("Alpha", 2024),
+        ("Alpha", 2022),
+        ("Beta", 2023),
+    ]
+
+
+def test_delete_course_not_found(client_admin: TestClient):
+    response = client_admin.delete("/courses/99999")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_read_tee_not_found(client_admin: TestClient):
+    response = client_admin.get("/courses/tees/99999")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_update_course_saves_nothing_when_nested_record_missing(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    # The course-level change comes first, then a missing track. The whole
+    # update is committed together, so the course change is not saved either.
+    response = client_admin.put(
+        f"/courses/{nested_course.id}",
+        json=course_payload(
+            id=nested_course.id,
+            address="Should not be saved",
+            tracks=[{"id": 99999, "name": "Ghost", "tees": []}],
+        ),
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    session.rollback()
+    session.expire_all()
+    assert session.get(Course, nested_course.id).address is None
