@@ -11,6 +11,8 @@ Defines architecture, conventions, and expectations for backend development.
 - ORM: SQLModel
 - Database: PostgreSQL
 - Pattern: Service / Repository pattern
+  - Repository layer: `app/database/` (the only code that touches the database)
+  - Services layer: planned in #302. Until then, routers and `app/tasks/` (service-like logic) call the repositories directly
 
 ---
 
@@ -28,7 +30,7 @@ Defines architecture, conventions, and expectations for backend development.
 
 ---
 
-## 🧠 Services Layer
+## 🧠 Services Layer (planned, #302)
 
 - Contains ALL business logic
 - Must be independent of FastAPI
@@ -69,7 +71,7 @@ Defines architecture, conventions, and expectations for backend development.
 
 ## 🧪 Testing
 
-- Use pytest
+- Use pytest: `uv run pytest tests` (CI runs `--cov` and fails below the `fail_under` threshold in `pyproject.toml`)
 - Required for:
   - new endpoints
   - service logic
@@ -78,6 +80,15 @@ Defines architecture, conventions, and expectations for backend development.
 - happy path
 - edge cases
 - invalid inputs
+
+### Conventions
+- Tests use in-memory SQLite with foreign keys enforced, so parent rows must exist. Use the shared fixtures instead of made-up ids:
+  - `league` (`tests/league_fixture.py`): a course, divisions, a flight with a scored match, and a tournament with a round
+  - `base_records` (`tests/conftest.py`): parent rows with fixed ids (course 1, tees 1–2, division 1, golfers 1–5, flights 1–3, tournaments 1–3, teams 1–2)
+- Write endpoints get a commit check: call `session.rollback()` after the request and assert the change is still there
+- Use timezone-aware datetimes (`datetime.now(timezone.utc)`, `tzinfo=timezone.utc`); SQLModel rejects naive ones
+- Don't depend on a local `.env` (CI has none); set required settings in the test
+- Known pre-existing bugs are recorded as `@pytest.mark.xfail(strict=True, reason="... #<issue>")` and fixed in their own PR, which removes the marker. Aim for no `xfail`s.
 
 ---
 
@@ -91,8 +102,7 @@ Defines architecture, conventions, and expectations for backend development.
 
 ## ⚙️ Async & Performance
 
-- Prefer async endpoints
-- Avoid blocking calls
+- Avoid blocking the event loop: the database session is synchronous, so use `async def` only for endpoints that `await`; use plain `def` otherwise (FastAPI runs those in a thread pool). See #325.
 - Use dependency injection for DB sessions
 
 ---
@@ -104,7 +114,14 @@ Defines architecture, conventions, and expectations for backend development.
 
 ---
 
-## 🔄 Git
+## 🧹 Linting
+
+- Ruff via pre-commit (`uv run pre-commit install`): import sorting (`I`), pyflakes (`F`) and timezone-naive datetimes (`DTZ`)
+- `uv run ruff check .` and `uv run ruff format --check .` must pass
+
+---
+
+## 🔄 Git & Pull Requests
 
 - Small, focused commits
 - Conventional commit messages:
@@ -112,6 +129,25 @@ Defines architecture, conventions, and expectations for backend development.
   - fix:
   - refactor:
   - test:
+  - docs:, chore:, build: (docs, tooling, config)
+- One concern per PR, linked to its issue; open as a draft for review
+- Stack PRs when one depends on another (each PR's base is the previous branch); otherwise branch from `main`
+
+---
+
+## 🧭 Workflow
+
+1. **Analyze** the relevant endpoints, tasks and repositories, and the current data flow. Note inconsistencies or missing validation.
+2. **Plan**: steps, files to change, where validation and logic belong. Wait for confirmation on complex tasks.
+3. **Implement** one step at a time, reviewing each change.
+4. **Test**: add tests (valid, invalid, edge cases); debug failures before continuing.
+5. **Review** for architectural violations, missing validation and unnecessary complexity.
+6. **Commit** with a clear message, and summarize what changed, why, and any follow-ups.
+
+### Refactoring
+- First write tests against the **current** code and commit them separately; then refactor with those tests passing
+- Confirm the API contract is unchanged, for example by comparing the generated OpenAPI document (`app.openapi()`) before and after
+- Don't fix bugs found during a refactor in the same PR: record each with a strict `xfail` and an issue, and fix it separately
 
 ---
 
@@ -119,7 +155,11 @@ Defines architecture, conventions, and expectations for backend development.
 
 - Do NOT break existing API contracts
 - Do NOT mix business logic into endpoints
+- Do NOT access the database outside `app/database/`
+- Do NOT skip tests
+- Do NOT refactor unrelated code
 - Avoid large refactors unless required
+- Leave the one-off data scripts unchanged (`app/init_apl_database.py`, `app/add_test_entries_to_database.py`, `app/validate_database_entries.py`, `process_*.py`)
 
 ---
 

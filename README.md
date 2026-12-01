@@ -17,9 +17,32 @@ source .venv/bin/activate # on unix-based systems, or
 uv sync --dev
 ```
 
+## Project layout
+
+- `app/routers/`: API endpoints (thin: validation, auth, HTTP status codes)
+- `app/tasks/`: longer-running and service-like logic (handicap updates, scheduling, statistics)
+- `app/database/`: the repository layer, the **only** code that queries or writes the database
+- `app/models/`: SQLModel tables and API schemas
+- `migrations/`: Alembic migrations
+
+See [`AGENTS.md`](AGENTS.md) for architecture rules, conventions and the development workflow.
+
 ## Tests
 
-Run `uv run pytest tests` for the test suite, or `uv run pytest tests --cov --cov-report=html` for a coverage report in `htmlcov/`. Coverage counts every file under `app/`, including ones no test imports, and measures both lines and branches.
+Run `uv run pytest tests` for the test suite, or `uv run pytest tests --cov --cov-report=html` for a coverage report in `htmlcov/`.
+
+- Tests use an in-memory SQLite database with foreign keys enforced; no local database or `.env` is needed.
+- Coverage measures lines and branches for `app/`, excluding the one-off data scripts and `app/main.py`. CI fails if total coverage drops below the `fail_under` threshold in `pyproject.toml`.
+- `tests/test_architecture.py` checks that only `app/database/` accesses the database.
+
+## Linting
+
+Ruff runs through pre-commit (install the hook once with `uv run pre-commit install`). It checks import sorting, pyflakes errors and timezone-naive datetimes, and formats the code:
+
+```sh
+uv run ruff check .
+uv run ruff format .
+```
 
 ## Deployment
 
