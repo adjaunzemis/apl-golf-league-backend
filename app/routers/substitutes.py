@@ -31,7 +31,7 @@ async def create_substitute(
     if substitute_db is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Unable to create substitute",
+            detail="Unable to create substitute",
         )
     session.commit()
     session.refresh(substitute_db)

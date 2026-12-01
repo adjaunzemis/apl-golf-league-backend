@@ -18,7 +18,7 @@ if config.config_file_name is not None:
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
 from app.dependencies import get_sql_db_uri
-from app.models import *  # IMPORTANT: import all models
+from app.models import *  # noqa: F403 (IMPORTANT: import all models)
 
 target_metadata = SQLModel.metadata
 

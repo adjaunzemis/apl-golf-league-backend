@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlmodel import Field, Relationship
 
@@ -6,6 +6,10 @@ from app.models.base import APLGLBaseModel
 from app.models.flight_division_link import FlightDivisionLink
 from app.models.tee import TeeGender
 from app.models.tournament_division_link import TournamentDivisionLink
+
+if TYPE_CHECKING:  # only for type checkers; avoids import cycles at runtime
+    from app.models.flight import Flight
+    from app.models.tournament import Tournament
 
 
 class DivisionBase(APLGLBaseModel):

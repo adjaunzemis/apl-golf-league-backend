@@ -103,7 +103,7 @@ async def create_team(
     else:
         raise HTTPException(
             status_code=HTTPStatus.BAD_REQUEST,
-            detail=f"Invalid team data, must specify flight or tournament id",
+            detail="Invalid team data, must specify flight or tournament id",
         )
 
     # Commit the team, its links, golfers and fees together
@@ -205,7 +205,7 @@ def validate_team_signup_data(
     ):
         raise HTTPException(
             status_code=HTTPStatus.BAD_REQUEST,
-            detail=f"Invalid team data, must specify exactly one flight or tournament id",
+            detail="Invalid team data, must specify exactly one flight or tournament id",
         )
 
     # Check if team name is unique
@@ -238,19 +238,19 @@ def validate_team_signup_data(
     if len(team_data.name) < 3:
         raise HTTPException(
             status_code=HTTPStatus.BAD_REQUEST,
-            detail=f"Invalid team name, too short (min: 3 characters)",
+            detail="Invalid team name, too short (min: 3 characters)",
         )
 
     if len(team_data.name) > 32:
         raise HTTPException(
             status_code=HTTPStatus.BAD_REQUEST,
-            detail=f"Invalid team name, too long (max: 32 characters)",
+            detail="Invalid team name, too long (max: 32 characters)",
         )
 
     if not bool(re.fullmatch(r"[a-zA-Z0-9\s\-\']+", team_data.name)):
         raise HTTPException(
             status_code=HTTPStatus.BAD_REQUEST,
-            detail=f"Invalid team name, alphanumeric characters only",
+            detail="Invalid team name, alphanumeric characters only",
         )
 
     # Check for duplicate golfers in signup
@@ -473,7 +473,7 @@ def update_team_signups(
             else:
                 raise HTTPException(
                     status_code=HTTPStatus.BAD_REQUEST,
-                    detail=f"Invalid team data, must specify flight or tournament id",
+                    detail="Invalid team data, must specify flight or tournament id",
                 )
         else:  # update
             for golfer_data in team_data.golfer_data:
@@ -505,7 +505,7 @@ def update_team_signups(
             else:
                 raise HTTPException(
                     status_code=HTTPStatus.BAD_REQUEST,
-                    detail=f"Invalid team data, must specify flight or tournament id",
+                    detail="Invalid team data, must specify flight or tournament id",
                 )
 
     # Update team name

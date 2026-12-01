@@ -333,11 +333,13 @@ def get_golfer_year_joined(session: Session, golfer_id: int) -> int | None:
 def get_golfers(
     session: Session,
     golfer_ids: list[int],
-    min_date: datetime = datetime(datetime.today().year - 2, 1, 1, tzinfo=timezone.utc),
+    min_date: datetime = datetime(
+        datetime.now(timezone.utc).year - 2, 1, 1, tzinfo=timezone.utc
+    ),
     max_date: datetime = datetime(
-        datetime.today().year,
-        datetime.today().month,
-        datetime.today().day,
+        datetime.now(timezone.utc).year,
+        datetime.now(timezone.utc).month,
+        datetime.now(timezone.utc).day,
         tzinfo=timezone.utc,
     )
     + timedelta(days=1),

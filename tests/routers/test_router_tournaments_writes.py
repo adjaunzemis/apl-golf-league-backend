@@ -232,3 +232,14 @@ def test_read_tournament_with_unset_optional_fields(
     response = client_unauthorized.get(f"/tournaments/{league.tournament_id}")
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["secretary"] is None
+
+
+def test_read_tournament_handicaps(league: League, client_unauthorized):
+    # Used to fail: the scoring-record window started at a naive datetime (#323)
+    response = client_unauthorized.get(f"/tournaments/handicaps/{league.tournament_id}")
+    assert response.status_code == status.HTTP_200_OK
+    golfer_handicaps, team_handicaps = response.json()
+    assert [(g["team"], g["golfer"]) for g in golfer_handicaps] == [
+        ("Tee Party", "Tournament Golfer")
+    ]
+    assert team_handicaps == []  # only computed for scramble tournaments

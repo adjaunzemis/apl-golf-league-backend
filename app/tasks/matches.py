@@ -22,7 +22,7 @@ async def initialize_matches_for_flight(
         f"Initializing matches for flight: '{flight_db.name} ({flight_db.year})'"
     )
     if dry_run:
-        logger.info(f"NOTE: Dry-run, won't commit changes to database!")
+        logger.info("NOTE: Dry-run, won't commit changes to database!")
 
     flight_team_links_db = db_flights.get_team_links(session, flight_db.id)
     if (not flight_team_links_db) or (len(flight_team_links_db) == 0):

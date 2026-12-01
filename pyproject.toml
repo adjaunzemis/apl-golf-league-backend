@@ -57,4 +57,12 @@ show_missing = true
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["F401", "I"]
+# F: pyflakes; I: import sorting; DTZ: timezone-naive datetimes (#323)
+select = ["F", "I", "DTZ"]
+
+[tool.ruff.lint.per-file-ignores]
+# One-off data scripts, left unchanged on purpose (see #301)
+"app/init_apl_database.py" = ["DTZ", "F541"]
+"app/add_test_entries_to_database.py" = ["DTZ", "F541"]
+"app/validate_database_entries.py" = ["DTZ", "F541"]
+"process_*.py" = ["DTZ"]

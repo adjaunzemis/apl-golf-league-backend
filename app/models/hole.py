@@ -1,8 +1,11 @@
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlmodel import Field, Relationship
 
 from app.models.base import APLGLBaseModel
+
+if TYPE_CHECKING:  # only for type checkers; avoids import cycles at runtime
+    from app.models.tee import Tee
 
 
 class HoleBase(APLGLBaseModel):

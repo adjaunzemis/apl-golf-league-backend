@@ -34,7 +34,7 @@ async def create_flight_free_agent(
     if free_agent_db is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Unable to create free agent",
+            detail="Unable to create free agent",
         )
     session.commit()
     session.refresh(free_agent_db)
@@ -91,7 +91,7 @@ async def create_tournament_free_agent(
     if free_agent_db is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Unable to create free agent",
+            detail="Unable to create free agent",
         )
     session.commit()
     session.refresh(free_agent_db)

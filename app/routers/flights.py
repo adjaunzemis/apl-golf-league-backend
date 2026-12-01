@@ -245,13 +245,13 @@ async def move_team(
     if len(matches_db) > 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot move team with allocated matches",
+            detail="Cannot move team with allocated matches",
         )
 
     if team_db.flight.id == request.flight_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Team is already on requested flight",
+            detail="Team is already on requested flight",
         )
 
     new_flight_db = db_flights.get_by_id(session=session, flight_id=request.flight_id)
@@ -263,7 +263,7 @@ async def move_team(
     if new_flight_db.year != team_db.flight.year:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot move team between flights from different years",
+            detail="Cannot move team between flights from different years",
         )
 
     ftl_db = db_flights.get_team_link(session=session, team_id=team_db.id)
