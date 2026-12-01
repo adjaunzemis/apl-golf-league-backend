@@ -1,14 +1,23 @@
-"""Keeps database access in the repository layer (app/database).
+"""Architecture checks.
+
+Keeps database access in the repository layer (app/database).
 
 Routers, tasks, utilities and models must not query or write the database
 themselves. They may only manage the transaction with session.commit(),
 session.refresh() and session.rollback(). See AGENTS.md and #301.
+
+Keeps blocking database work off the event loop. See #325.
 """
 
 import ast
+import inspect
+import textwrap
 from pathlib import Path
 
 import pytest
+from fastapi.routing import APIRoute
+
+from app.api import app
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKED_PACKAGES = ["app/routers", "app/tasks", "app/utilities", "app/models"]
@@ -85,3 +94,73 @@ def test_checked_packages_exist():
 )
 def test_find_violations(source: str, expected: list[str]):
     assert [v.split(": ", 1)[1] for v in find_violations(source)] == expected
+
+
+# --- Event loop (#325) -----------------------------------------------------------
+# The database session is synchronous. FastAPI runs plain `def` endpoints and
+# dependencies in a thread pool, but `async def` ones on the event loop, where
+# every query blocks all other requests. So `async def` is only for endpoints
+# that await something, and never for dependencies that use the session.
+
+
+def awaits_something(function) -> bool:
+    source = textwrap.dedent(inspect.getsource(function))
+    return any(
+        isinstance(node, (ast.Await, ast.AsyncWith, ast.AsyncFor))
+        for node in ast.walk(ast.parse(source))
+    )
+
+
+def dependency_calls(dependant) -> list:
+    calls = []
+    for dependency in dependant.dependencies:
+        if dependency.call is not None:
+            calls.append(dependency.call)
+        calls.extend(dependency_calls(dependency))
+    return calls
+
+
+def api_routes(routes=None) -> list[APIRoute]:
+    found = []
+    for route in app.routes if routes is None else routes:
+        if isinstance(route, APIRoute):
+            found.append(route)
+        # Since FastAPI 0.16x, include_router() wraps each router instead of
+        # copying its routes into app.routes
+        included = getattr(route, "original_router", None)
+        if included is not None:
+            found.extend(api_routes(included.routes))
+    return found
+
+
+def test_async_endpoints_await_something():
+    violations = [
+        f"{', '.join(sorted(route.methods))} {route.path} ({route.endpoint.__name__})"
+        for route in api_routes()
+        if inspect.iscoroutinefunction(route.endpoint)
+        and not awaits_something(route.endpoint)
+    ]
+    assert violations == [], (
+        "These endpoints are `async def` but never await; make them plain `def` "
+        "so their database calls don't block the event loop:\n" + "\n".join(violations)
+    )
+
+
+def test_async_dependencies_do_not_use_the_session():
+    violations = sorted(
+        {
+            f"{call.__module__}.{call.__name__}"
+            for route in api_routes()
+            for call in dependency_calls(route.dependant)
+            if inspect.iscoroutinefunction(call)
+            and "session" in inspect.signature(call).parameters
+        }
+    )
+    assert violations == [], (
+        "These dependencies are `async def` and use the database session; make "
+        "them plain `def`:\n" + "\n".join(violations)
+    )
+
+
+def test_event_loop_checks_find_routes():
+    assert len(api_routes()) > 100

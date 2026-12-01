@@ -36,7 +36,7 @@ class TournamentInput(APLGLBaseModel):
 
 
 @router.get("/", response_model=list[TournamentInfo])
-async def read_tournaments(
+def read_tournaments(
     *,
     session: Session = Depends(get_sql_db_session),
     year: int = Query(default=None, ge=2000),
@@ -50,7 +50,7 @@ async def read_tournaments(
 
 
 @router.get("/{tournament_id}", response_model=TournamentData)
-async def read_tournament(
+def read_tournament(
     *, session: Session = Depends(get_sql_db_session), tournament_id: int
 ):
     # Query database for selected tournament, error if not found
@@ -79,7 +79,7 @@ async def read_tournament(
 
 
 @router.post("/", response_model=TournamentRead)
-async def create_tournament(
+def create_tournament(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -97,7 +97,7 @@ async def create_tournament(
 
 
 @router.put("/{tournament_id}", response_model=TournamentRead)
-async def update_tournament(
+def update_tournament(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -122,7 +122,7 @@ async def update_tournament(
 
 
 @router.delete("/{tournament_id}")
-async def delete_tournament(
+def delete_tournament(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -144,7 +144,7 @@ async def delete_tournament(
 
 
 @router.post("/rounds", response_model=list[RoundSummary])
-async def post_tournament_rounds(
+def post_tournament_rounds(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -255,7 +255,7 @@ async def post_tournament_rounds(
 
 
 @router.get("/info/{tournament_id}")
-async def get_info(
+def get_info(
     *,
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
@@ -264,7 +264,7 @@ async def get_info(
 
 
 @router.get("/divisions/{tournament_id}")
-async def get_divisions(
+def get_divisions(
     *,
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
@@ -273,7 +273,7 @@ async def get_divisions(
 
 
 @router.get("/teams/{tournament_id}")
-async def get_teams(
+def get_teams(
     *,
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
@@ -282,7 +282,7 @@ async def get_teams(
 
 
 @router.get("/free-agents/{tournament_id}")
-async def get_free_agents(
+def get_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
@@ -291,7 +291,7 @@ async def get_free_agents(
 
 
 @router.get("/rounds/{tournament_id}")
-async def get_rounds(
+def get_rounds(
     *,
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
@@ -302,7 +302,7 @@ async def get_rounds(
 
 
 @router.get("/team-rounds/{team_id}")
-async def get_rounds_for_team(
+def get_rounds_for_team(
     *,
     session: Session = Depends(get_sql_db_session),
     team_id: int = Path(..., description="Team identifier"),
@@ -311,7 +311,7 @@ async def get_rounds_for_team(
 
 
 @router.get("/standings/{tournament_id}")
-async def get_standings(
+def get_standings(
     *,
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
@@ -320,7 +320,7 @@ async def get_standings(
 
 
 @router.get("/statistics/{tournament_id}")
-async def get_statistics(
+def get_statistics(
     *,
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
@@ -329,7 +329,7 @@ async def get_statistics(
 
 
 @router.get("/handicaps/{tournament_id}")
-async def get_handicaps(
+def get_handicaps(
     *,
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),

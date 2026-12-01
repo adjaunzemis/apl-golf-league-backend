@@ -16,7 +16,7 @@ router = APIRouter(prefix="/users", tags=["Users"])
 
 
 @router.post("/token", response_model=UserWithToken)
-async def login(
+def login(
     *,
     session: Session = Depends(get_sql_db_session),
     form_data: OAuth2PasswordRequestForm = Depends(),
@@ -49,12 +49,12 @@ async def login(
 
 
 @router.get("/me", response_model=UserRead)
-async def get_current_user(*, current_user: User = Depends(get_current_active_user)):
+def get_current_user(*, current_user: User = Depends(get_current_active_user)):
     return current_user
 
 
 @router.post("/change-password", response_model=UserRead)
-async def change_password(
+def change_password(
     *,
     session: Session = Depends(get_sql_db_session),
     form_data: OAuth2PasswordRequestForm = Depends(),

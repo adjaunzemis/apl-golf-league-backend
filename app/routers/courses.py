@@ -21,7 +21,7 @@ router = APIRouter(prefix="/courses", tags=["Courses"])
 
 
 @router.get("/", response_model=List[CourseRead])
-async def read_courses(
+def read_courses(
     *,
     session: Session = Depends(get_sql_db_session),
     include_inactive: bool = Query(default=False),
@@ -47,9 +47,7 @@ async def read_courses(
 
 
 @router.get("/{course_id}", response_model=CourseReadWithTracks)
-async def read_course(
-    *, session: Session = Depends(get_sql_db_session), course_id: int
-):
+def read_course(*, session: Session = Depends(get_sql_db_session), course_id: int):
     course_db = db_courses.get_course(session, course_id)
     if not course_db:
         raise HTTPException(status_code=404, detail="Course not found")
@@ -63,7 +61,7 @@ async def read_course(
 
 
 @router.post("/", response_model=CourseRead)
-async def create_course(
+def create_course(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -81,7 +79,7 @@ async def create_course(
 
 
 @router.put("/{course_id}", response_model=CourseRead)
-async def update_course(
+def update_course(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -106,7 +104,7 @@ async def update_course(
 
 
 @router.delete("/{course_id}")
-async def delete_course(
+def delete_course(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -128,7 +126,7 @@ async def delete_course(
 
 
 @router.get("/tees/{tee_id}", response_model=TeeReadWithHoles)
-async def read_tee(*, session: Session = Depends(get_sql_db_session), tee_id: int):
+def read_tee(*, session: Session = Depends(get_sql_db_session), tee_id: int):
     tee_db = db_courses.get_tee(session, tee_id)
     if not tee_db:
         raise HTTPException(status_code=404, detail="Tee not found")
