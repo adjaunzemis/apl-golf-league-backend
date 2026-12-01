@@ -167,3 +167,29 @@ def test_post_tournament_rounds_skips_existing_round(
     response = client_admin.post("/tournaments/rounds", json=payload)
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == []
+
+
+def test_update_tournament_saves_nothing_when_division_missing(
+    league: League, session: Session, client_admin
+):
+    response = client_admin.put(
+        f"/tournaments/{league.tournament_id}",
+        json=tournament_payload(
+            id=league.tournament_id,
+            name="Should not be saved",
+            divisions=[
+                {
+                    "id": 99999,
+                    "name": "Ghost",
+                    "gender": "MENS",
+                    "primary_tee_id": 1,
+                    "secondary_tee_id": 2,
+                }
+            ],
+        ),
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    session.rollback()
+    session.expire_all()
+    assert session.get(Tournament, league.tournament_id).name == "Test Tournament"

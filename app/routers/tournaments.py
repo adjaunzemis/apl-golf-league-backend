@@ -3,29 +3,24 @@ from http import HTTPStatus
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.exceptions import HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from app.database import divisions as db_divisions
+from app.database import courses as db_courses
+from app.database import golfers as db_golfers
 from app.database import rounds as db_rounds
+from app.database import teams as db_teams
 from app.database import tournaments as db_tournaments
+from app.database.exceptions import NotFoundError
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.composite import TournamentData
-from app.models.golfer import Golfer
-from app.models.hole import Hole
 from app.models.hole_result import HoleResult
 from app.models.round import Round, RoundSummary, RoundType, ScoringType
-from app.models.round_golfer_link import RoundGolferLink
-from app.models.team import Team
-from app.models.tee import Tee
 from app.models.tournament import (
-    Tournament,
     TournamentCreate,
     TournamentInfo,
     TournamentRead,
 )
-from app.models.tournament_round_link import TournamentRoundLink
-from app.models.tournament_team_link import TournamentTeamLink
 from app.models.user import User
 from app.routers.matches import RoundInput
 from app.tasks.tournaments import compile_tournament_handicaps
@@ -98,7 +93,7 @@ async def create_tournament(
 
     # TODO: Validate tournament data (e.g. division tees against tournament course tees)
 
-    return upsert_tournament(session=session, tournament_data=tournament)
+    return save_tournament(session=session, tournament_data=tournament)
 
 
 @router.put("/{tournament_id}", response_model=TournamentRead)
@@ -115,7 +110,7 @@ async def update_tournament(
             detail="User not authorized to update tournaments",
         )
 
-    tournament_db = session.get(Tournament, tournament_id)
+    tournament_db = db_tournaments.get_by_id(session, tournament_id)
     if not tournament_db:
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND, detail="Tournament not found"
@@ -123,7 +118,7 @@ async def update_tournament(
 
     # TODO: Validate tournament data (e.g. division tees against tournament course tees)
 
-    return upsert_tournament(session=session, tournament_data=tournament)
+    return save_tournament(session=session, tournament_data=tournament)
 
 
 @router.delete("/{tournament_id}")
@@ -139,12 +134,11 @@ async def delete_tournament(
             detail="User not authorized to create tournaments",
         )
 
-    tournament_db = session.get(Tournament, tournament_id)
+    tournament_db = db_tournaments.delete_tournament(session, tournament_id)
     if not tournament_db:
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND, detail="Tournament not found"
         )
-    session.delete(tournament_db)
     session.commit()
     return {"ok": True}
 
@@ -158,7 +152,7 @@ async def post_tournament_rounds(
 ):
     # TODO: Check user credentials
     ahs = APLHandicapSystem()
-    tournament_db = session.get(Tournament, tournament_input.tournament_id)
+    tournament_db = db_tournaments.get_by_id(session, tournament_input.tournament_id)
     if not tournament_db:
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND,
@@ -174,77 +168,61 @@ async def post_tournament_rounds(
     for round_input in tournament_input.rounds:
         golfers_db = []
         for golfer_id in round_input.golfer_ids:
-            golfer_db = session.get(Golfer, golfer_id)
+            golfer_db = db_golfers.get_by_id(session, golfer_id)
             if not golfer_db:
                 raise HTTPException(
                     status_code=HTTPStatus.NOT_FOUND,
                     detail=f"Golfer (id={golfer_id}) not found",
                 )
             golfers_db.append(golfer_db)
-        team_db = session.get(Team, round_input.team_id)
+        team_db = db_teams.get_by_id(session, round_input.team_id)
         if not team_db:
             raise HTTPException(
                 status_code=HTTPStatus.NOT_FOUND,
                 detail=f"Team (id={round_input.team_id}) not found",
             )
-        tee_db = session.get(Tee, round_input.tee_id)
+        tee_db = db_courses.get_tee(session, round_input.tee_id)
         if not tee_db:
             raise HTTPException(
                 status_code=HTTPStatus.NOT_FOUND,
                 detail=f"Tee (id={round_input.tee_id}) not found",
             )
-        tournament_rounds_db = session.exec(
-            select(Round)
-            .join(
-                TournamentRoundLink, onclause=TournamentRoundLink.round_id == Round.id
-            )
-            .join(
-                TournamentTeamLink,
-                onclause=TournamentTeamLink.tournament_id
-                == TournamentRoundLink.tournament_id,
-            )
-            .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
-            .where(TournamentRoundLink.tournament_id == tournament_db.id)
-            .where(TournamentTeamLink.team_id == team_db.id)
-            .where(RoundGolferLink.golfer_id == golfer_db.id)
-            .where(Round.tee_id == tee_db.id)
-        ).all()
+        tournament_rounds_db = db_rounds.find_tournament_rounds(
+            session,
+            tournament_id=tournament_db.id,
+            team_id=team_db.id,
+            golfer_id=golfer_db.id,
+            tee_id=tee_db.id,
+        )
         if (not tournament_rounds_db) or (len(tournament_rounds_db) == 0):
-            round_db = Round(
-                tee_id=tee_db.id,
-                type=RoundType.TOURNAMENT,
-                scoring_type=(
-                    ScoringType.INDIVIDUAL
-                    if tournament_db.individual
-                    else ScoringType.GROUP
+            round_db = db_rounds.create_round(
+                session,
+                Round(
+                    tee_id=tee_db.id,
+                    type=RoundType.TOURNAMENT,
+                    scoring_type=(
+                        ScoringType.INDIVIDUAL
+                        if tournament_db.individual
+                        else ScoringType.GROUP
+                    ),
+                    date_played=tournament_input.date_played,
+                    date_updated=datetime.today(),
                 ),
-                date_played=tournament_input.date_played,
-                date_updated=datetime.today(),
             )
-            session.add(round_db)
-            session.commit()
-            session.refresh(round_db)
             round_ids.append(round_db.id)
 
-            tournament_round_link_db = TournamentRoundLink(
-                tournament_id=tournament_db.id, round_id=round_db.id
-            )
-            session.add(tournament_round_link_db)
-            session.commit()
-            session.refresh(tournament_round_link_db)
+            db_rounds.add_round_to_tournament(session, tournament_db.id, round_db.id)
 
             for golfer_db in golfers_db:
-                round_golfer_link_db = RoundGolferLink(
+                db_rounds.add_round_golfer(
+                    session,
                     round_id=round_db.id,
                     golfer_id=golfer_db.id,
                     playing_handicap=round_input.golfer_playing_handicap,
                 )
-                session.add(round_golfer_link_db)
-            session.commit()
-            session.refresh(round_golfer_link_db)
 
             for hole_result_input in round_input.holes:
-                hole_db = session.get(Hole, hole_result_input.hole_id)
+                hole_db = db_courses.get_hole(session, hole_result_input.hole_id)
                 if not hole_db:
                     raise HTTPException(
                         status_code=HTTPStatus.NOT_FOUND,
@@ -266,56 +244,14 @@ async def post_tournament_rounds(
                     ),
                     net_score=(hole_result_input.gross_score - handicap_strokes),
                 )
-                session.add(hole_result_db)
-            session.commit()
+                db_rounds.add_hole_result(session, hole_result_db)
+
+    # Commit all rounds together, so a missing record leaves nothing behind
+    session.commit()
 
     return db_rounds.get_round_summaries(
         session=session, round_ids=round_ids
     )  # TODO: clean up implementation of response
-
-
-def upsert_tournament(
-    *, session: Session, tournament_data: TournamentCreate
-) -> TournamentRead:
-    """Updates/inserts a tournament data record."""
-    if tournament_data.id is None:  # create new tournament
-        # Exclude divisions from initial validation
-        tournament_dict = tournament_data.model_dump(exclude={"divisions"})
-        tournament_db = Tournament.model_validate(tournament_dict)
-    else:  # update existing tournament
-        tournament_db = session.get(Tournament, tournament_data.id)
-        if not tournament_db:
-            raise HTTPException(
-                status_code=HTTPStatus.NOT_FOUND,
-                detail=f"Tournament (id={tournament_data.id}) not found",
-            )
-        tournament_dict = tournament_data.model_dump(
-            exclude_unset=True, exclude={"divisions"}
-        )
-        for key, value in tournament_dict.items():
-            setattr(tournament_db, key, value)
-    session.add(tournament_db)
-    session.commit()
-    session.refresh(tournament_db)
-
-    if tournament_data.divisions is not None:
-        updated_divisions = []
-        for division in tournament_data.divisions:
-            division_db = db_divisions.upsert_division(session, division)
-            if division_db is None:
-                raise HTTPException(
-                    status_code=HTTPStatus.NOT_FOUND,
-                    detail=f"Division (id={division.id}) not found",
-                )
-            updated_divisions.append(division_db)
-
-        # Update the relationship - this will automatically manage TournamentDivisionLink table
-        tournament_db.divisions = updated_divisions
-        session.add(tournament_db)
-        session.commit()
-        session.refresh(tournament_db)
-
-    return tournament_db
 
 
 @router.get("/info/{tournament_id}")
@@ -399,3 +335,17 @@ async def get_handicaps(
     tournament_id: int = Path(..., description="Tournament identifier"),
 ):
     return compile_tournament_handicaps(session=session, tournament_id=tournament_id)
+
+
+def save_tournament(
+    *, session: Session, tournament_data: TournamentCreate
+) -> TournamentRead:
+    """Creates or updates a tournament with its divisions, committing once."""
+    try:
+        tournament_db = db_tournaments.upsert_tournament(session, tournament_data)
+    except NotFoundError as e:
+        session.rollback()
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+    session.commit()
+    session.refresh(tournament_db)
+    return tournament_db

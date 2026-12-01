@@ -3,9 +3,12 @@ from datetime import datetime, timezone
 import pytest
 from sqlmodel import Session
 
+from app.database import courses as db_courses
 from app.database import rounds as db_rounds
+from app.models.hole_result import HoleResult
 from app.models.round import Round, RoundType, ScoringType
 from app.models.team_golfer_link import TeamRole
+from app.models.tournament_round_link import TournamentRoundLink
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from tests.league_fixture import League
 
@@ -167,3 +170,67 @@ def test_get_rounds_for_tournament(session: Session, league: League):
     )
     assert [r.round_id for r in rounds] == [league.tournament_round_id]
     assert db_rounds.get_rounds_for_tournament(session, tournament_id=99999) == []
+
+
+def test_find_tournament_rounds(session: Session, league: League):
+    kwargs = dict(
+        tournament_id=league.tournament_id,
+        team_id=league.tournament_team_id,
+        golfer_id=league.tournament_golfer_id,
+    )
+    found = db_rounds.find_tournament_rounds(
+        session, tee_id=league.ladies_tee_id, **kwargs
+    )
+    assert [r.id for r in found] == [league.tournament_round_id]
+    assert (
+        db_rounds.find_tournament_rounds(session, tee_id=league.mens_tee_id, **kwargs)
+        == []
+    )
+
+
+def test_create_tournament_round_records(session: Session, league: League):
+    rnd = db_rounds.create_round(
+        session,
+        Round(
+            tee_id=league.mens_tee_id,
+            type=RoundType.TOURNAMENT,
+            scoring_type=ScoringType.INDIVIDUAL,
+            date_played=datetime(2024, 7, 1, tzinfo=timezone.utc),
+            date_updated=datetime(2024, 7, 1, tzinfo=timezone.utc),
+        ),
+    )
+    assert rnd.id is not None
+
+    link = db_rounds.add_round_to_tournament(session, league.tournament_id, rnd.id)
+    assert (link.tournament_id, link.round_id) == (league.tournament_id, rnd.id)
+
+    golfer = db_rounds.add_round_golfer(
+        session, round_id=rnd.id, golfer_id=league.home_golfer_id, playing_handicap=7
+    )
+    assert golfer.playing_handicap == 7
+
+    hole = db_courses.get_holes_by_tee_id(session, league.mens_tee_id)[0]
+    db_rounds.add_hole_result(
+        session,
+        HoleResult(
+            round_id=rnd.id,
+            hole_id=hole.id,
+            handicap_strokes=0,
+            gross_score=4,
+            adjusted_gross_score=4,
+            net_score=4,
+        ),
+    )
+    (result,) = db_rounds.get_hole_results_for_rounds(session, round_ids=[rnd.id])
+    assert result.gross_score == 4
+
+    # Nothing is committed
+    session.rollback()
+    assert session.get(Round, rnd.id) is None
+    assert session.get(TournamentRoundLink, (league.tournament_id, rnd.id)) is None
+
+
+def test_get_hole(session: Session, league: League):
+    hole = db_courses.get_holes_by_tee_id(session, league.mens_tee_id)[0]
+    assert db_courses.get_hole(session, hole.id).id == hole.id
+    assert db_courses.get_hole(session, 99999) is None

@@ -458,3 +458,60 @@ def get_round_summaries(
             r.tee_rating, r.tee_slope, r.adjusted_gross_score
         )
     return round_summaries
+
+
+def find_tournament_rounds(
+    session: Session, tournament_id: int, team_id: int, golfer_id: int, tee_id: int
+) -> list[Round]:
+    """Rounds already recorded in a tournament for a team's golfer on a tee."""
+    return list(
+        session.exec(
+            select(Round)
+            .join(
+                TournamentRoundLink, onclause=TournamentRoundLink.round_id == Round.id
+            )
+            .join(
+                TournamentTeamLink,
+                onclause=TournamentTeamLink.tournament_id
+                == TournamentRoundLink.tournament_id,
+            )
+            .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
+            .where(TournamentRoundLink.tournament_id == tournament_id)
+            .where(TournamentTeamLink.team_id == team_id)
+            .where(RoundGolferLink.golfer_id == golfer_id)
+            .where(Round.tee_id == tee_id)
+        ).all()
+    )
+
+
+def create_round(session: Session, round_db: Round) -> Round:
+    session.add(round_db)
+    session.flush()
+    session.refresh(round_db)
+    return round_db
+
+
+def add_round_to_tournament(
+    session: Session, tournament_id: int, round_id: int
+) -> TournamentRoundLink:
+    link = TournamentRoundLink(tournament_id=tournament_id, round_id=round_id)
+    session.add(link)
+    session.flush()
+    return link
+
+
+def add_round_golfer(
+    session: Session, round_id: int, golfer_id: int, playing_handicap: int | None
+) -> RoundGolferLink:
+    link = RoundGolferLink(
+        round_id=round_id, golfer_id=golfer_id, playing_handicap=playing_handicap
+    )
+    session.add(link)
+    session.flush()
+    return link
+
+
+def add_hole_result(session: Session, hole_result: HoleResult) -> HoleResult:
+    session.add(hole_result)
+    session.flush()
+    return hole_result

@@ -237,3 +237,7 @@ def upsert_hole(session: Session, hole_data: HoleData, tee_id: int) -> Hole:
     session.flush()
     session.refresh(hole_db)
     return hole_db
+
+
+def get_hole(session: Session, hole_id: int) -> Hole | None:
+    return session.get(Hole, hole_id)

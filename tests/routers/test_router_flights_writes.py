@@ -233,3 +233,29 @@ def test_move_team_missing_division(
     assert response.json()["detail"] == (
         f"Unable to find division with name=Middle in flight id={movable['flight_id']}"
     )
+
+
+def test_update_flight_saves_nothing_when_division_missing(
+    league: League, session: Session, client_admin: TestClient
+):
+    response = client_admin.put(
+        f"/flights/{league.flight_id}",
+        json=flight_payload(
+            id=league.flight_id,
+            name="Should not be saved",
+            divisions=[
+                {
+                    "id": 99999,
+                    "name": "Ghost",
+                    "gender": "MENS",
+                    "primary_tee_id": 1,
+                    "secondary_tee_id": 2,
+                }
+            ],
+        ),
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    session.rollback()
+    session.expire_all()
+    assert session.get(Flight, league.flight_id).name == "Test Flight"
