@@ -32,6 +32,7 @@ See [`AGENTS.md`](AGENTS.md) for architecture rules, conventions and the develop
 Run `uv run pytest tests` for the test suite, or `uv run pytest tests --cov --cov-report=html` for a coverage report in `htmlcov/`.
 
 - Tests use an in-memory SQLite database with foreign keys enforced; no local database or `.env` is needed.
+- To run them against PostgreSQL, as CI also does, set `TEST_DATABASE_URL` to an empty database, e.g. `TEST_DATABASE_URL=postgresql+psycopg://test:test@localhost:5432/test uv run pytest tests`. The tests drop and recreate all tables in it.
 - Coverage measures lines and branches for `app/`, excluding the one-off data scripts and `app/main.py`. CI fails if total coverage drops below the `fail_under` threshold in `pyproject.toml`.
 - `tests/test_architecture.py` checks that only `app/database/` accesses the database.
 

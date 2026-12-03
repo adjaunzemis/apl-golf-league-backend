@@ -82,7 +82,7 @@ Defines architecture, conventions, and expectations for backend development.
 - invalid inputs
 
 ### Conventions
-- Tests use in-memory SQLite with foreign keys enforced, so parent rows must exist. Use the shared fixtures instead of made-up ids:
+- Tests use in-memory SQLite with foreign keys enforced, so parent rows must exist. CI also runs them against PostgreSQL (`TEST_DATABASE_URL`, see `tests/conftest.py`), where each test runs in a transaction that is rolled back. Use the shared fixtures instead of made-up ids:
   - `league` (`tests/league_fixture.py`): a course, divisions, a flight with a scored match, and a tournament with a round
   - `base_records` (`tests/conftest.py`): parent rows with fixed ids (course 1, tees 1–2, division 1, golfers 1–5, flights 1–3, tournaments 1–3, teams 1–2)
 - Write endpoints get a commit check: call `session.rollback()` after the request and assert the change is still there
