@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlmodel import Field, Relationship
 
@@ -11,13 +11,13 @@ if TYPE_CHECKING:  # only for type checkers; avoids import cycles at runtime
 
 class TrackBase(APLGLBaseModel):
     name: str
-    course_id: Optional[int] = Field(default=None, foreign_key="course.id")
+    course_id: int | None = Field(default=None, foreign_key="course.id")
 
 
 class Track(TrackBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    course: Optional["Course"] = Relationship(back_populates="tracks")
-    tees: List[Tee] = Relationship(back_populates="track")
+    id: int | None = Field(default=None, primary_key=True)
+    course: Optional["Course"] = Relationship(back_populates="tracks")  # noqa: UP045
+    tees: list[Tee] = Relationship(back_populates="track")
 
 
 class TrackCreate(TrackBase):
@@ -25,8 +25,8 @@ class TrackCreate(TrackBase):
 
 
 class TrackUpdate(APLGLBaseModel):
-    name: Optional[str] = None
-    course_id: Optional[int] = None
+    name: str | None = None
+    course_id: int | None = None
 
 
 class TrackRead(TrackBase):
@@ -34,4 +34,4 @@ class TrackRead(TrackBase):
 
 
 class TrackReadWithTees(TrackRead):
-    tees: List[TeeReadWithHoles] = None
+    tees: list[TeeReadWithHoles] = None

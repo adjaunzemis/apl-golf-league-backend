@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from typing import Optional
 
 from sqlmodel import Field, Relationship
 
@@ -27,11 +26,11 @@ class HandicapIndexCreate(HandicapIndexBase):
 
 
 class HandicapIndexUpdate(APLGLBaseModel):
-    golfer_id: Optional[int] = None
-    round_id: Optional[int] = None
-    date_posted: Optional[datetime] = None
-    round_number: Optional[int] = None
-    handicap_index: Optional[float] = None
+    golfer_id: int | None = None
+    round_id: int | None = None
+    date_posted: datetime | None = None
+    round_number: int | None = None
+    handicap_index: float | None = None
 
 
 class HandicapIndexRead(HandicapIndexBase):

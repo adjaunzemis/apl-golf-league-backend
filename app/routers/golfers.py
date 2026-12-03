@@ -1,7 +1,6 @@
 import re
 from datetime import datetime
 from http import HTTPStatus
-from typing import List
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.exceptions import HTTPException
@@ -44,7 +43,7 @@ def read_golfers(
     )
 
 
-@router.get("/info", response_model=List[GolferRead])
+@router.get("/info", response_model=list[GolferRead])
 def read_all_golfers(*, session: Session = Depends(get_sql_db_session)):
     return db_golfers.get_all(session=session)
 
@@ -193,7 +192,7 @@ def delete_golfer(
     return {"ok": True}
 
 
-@router.get("/{golfer_id}/teams", response_model=List[GolferTeamData])
+@router.get("/{golfer_id}/teams", response_model=list[GolferTeamData])
 def read_golfer_team_data(
     *,
     session: Session = Depends(get_sql_db_session),

@@ -20,7 +20,7 @@ from app.database.session import get_sql_db_uri as get_sql_db_uri
 from app.models.user import User
 
 
-@lru_cache()
+@lru_cache
 def get_email_config() -> ConnectionConfig:
     settings = get_settings()
     return ConnectionConfig(

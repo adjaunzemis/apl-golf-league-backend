@@ -1,6 +1,5 @@
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
-from typing import List
 
 from fastapi import (
     APIRouter,
@@ -37,7 +36,7 @@ class QualifyingScoreInfo(QualifyingScoreRead):
     golfer_name: str
 
 
-@router.get("/scoring-record/id={golfer_id}", response_model=List[RoundSummary])
+@router.get("/scoring-record/id={golfer_id}", response_model=list[RoundSummary])
 def get_scoring_record(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -93,7 +92,7 @@ def get_handicap_index(
     )
 
 
-@router.get("/", response_model=List[QualifyingScoreInfo])
+@router.get("/", response_model=list[QualifyingScoreInfo])
 def read_qualifying_scores(
     *, session: Session = Depends(get_sql_db_session), year: int
 ):
