@@ -42,4 +42,6 @@ COPY ./migrations /migrations
 
 ENV PATH="/.venv/bin:$PATH"
 
-CMD ["python", "-m", "app.main"]
+# Bring the database schema up to date, then start the API. Migrations are the
+# only source of the schema (#327); the app no longer creates tables itself.
+CMD ["sh", "-c", "alembic -c /alembic.ini upgrade head && exec python -m app.main"]

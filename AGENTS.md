@@ -110,8 +110,10 @@ Defines architecture, conventions, and expectations for backend development.
 
 ## 🔄 Migrations
 
-- Ensure schema changes are handled properly
-- Keep migrations small and reversible
+- Alembic migrations (`migrations/versions/`) are the only source of the schema; the app never creates tables. The container runs `alembic upgrade head` before starting the API
+- Every model change that affects the schema needs a migration in the same PR: generate it with `alembic revision --autogenerate -m "..."`, then review and edit it (autogenerate misses some changes, such as enum values)
+- Keep migrations small and reversible: CI upgrades an empty database to head, runs `alembic check` (models must match the migrations), then downgrades to base and upgrades again
+- Tests build their schema with `SQLModel.metadata.create_all`, so they don't check migrations
 
 ---
 
