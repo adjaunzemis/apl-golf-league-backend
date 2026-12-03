@@ -8,6 +8,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 
 from app.api import app
+from app.models.tournament import TournamentInfo
 from tests.league_fixture import League
 
 
@@ -17,11 +18,6 @@ def client(client_admin) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="TournamentInfo requires the course address and phone, which may "
-    "be empty #349",
-)
 @pytest.mark.parametrize("part", ["info", "standings"])
 def test_tournament_at_course_without_address(
     league: League, client: TestClient, part: str
@@ -50,3 +46,25 @@ def test_tournament_at_course_without_address(
 )
 def test_unknown_id_returns_404(client: TestClient, url: str):
     assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_tournament_info_allows_empty_optional_fields():
+    # Every optional column can be empty in the database (#349)
+    info = TournamentInfo(
+        id=1,
+        year=2024,
+        name="Tournament",
+        date=None,
+        course=None,
+        address=None,
+        phone=None,
+        logo_url=None,
+        secretary="Secretary",
+        secretary_email=None,
+        signup_start_date=None,
+        signup_stop_date=None,
+        members_entry_fee=None,
+        non_members_entry_fee=None,
+        num_teams=0,
+    )
+    assert info.address is None
