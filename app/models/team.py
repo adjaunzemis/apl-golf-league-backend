@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlmodel import Field, Relationship
 
@@ -18,14 +18,14 @@ class TeamBase(APLGLBaseModel):
 
 
 class Team(TeamBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    flight: Optional["Flight"] = Relationship(
+    id: int | None = Field(default=None, primary_key=True)
+    flight: Optional["Flight"] = Relationship(  # noqa: UP045
         link_model=FlightTeamLink, sa_relationship_kwargs={"viewonly": True}
     )
-    tournament: Optional["Tournament"] = Relationship(
+    tournament: Optional["Tournament"] = Relationship(  # noqa: UP045
         link_model=TournamentTeamLink, sa_relationship_kwargs={"viewonly": True}
     )
-    golfers: List[Golfer] = Relationship(link_model=TeamGolferLink)
+    golfers: list[Golfer] = Relationship(link_model=TeamGolferLink)
 
 
 class TeamCreate(TeamBase):
@@ -33,7 +33,7 @@ class TeamCreate(TeamBase):
 
 
 class TeamUpdate(APLGLBaseModel):
-    name: Optional[str] = None
+    name: str | None = None
 
 
 class TeamRead(TeamBase):

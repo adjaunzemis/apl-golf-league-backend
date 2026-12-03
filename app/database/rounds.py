@@ -111,7 +111,7 @@ def get_hole_results_for_rounds(
 def get_round_results_by_id(
     session: Session,
     round_ids: list[int],
-    handicap_system: HandicapSystem = APLLegacyHandicapSystem(),
+    handicap_system: HandicapSystem | None = None,
 ) -> list[RoundResults]:
     """Get round results from database by given identifiers.
 
@@ -121,12 +121,15 @@ def get_round_results_by_id(
     ----------
     session (`Session`): Database session.
     round_ids (list[int]): Round identifiers.
-    handicap_system (`HandicapSystem`): Handicap system to use for computing hole results.
+    handicap_system (`HandicapSystem`, optional): Handicap system to use for computing hole results.
+        Default: `APLLegacyHandicapSystem`.
 
     Returns
     -------
     list[`RoundResults`]: Round results from database.
     """
+    if handicap_system is None:
+        handicap_system = APLLegacyHandicapSystem()
     rounds_db = get_rounds_by_id(session=session, round_ids=round_ids)
 
     course_data_db = {

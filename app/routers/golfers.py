@@ -1,7 +1,6 @@
 import re
 from datetime import datetime
 from http import HTTPStatus
-from typing import List
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.exceptions import HTTPException
@@ -16,6 +15,7 @@ from app.models.golfer import (
     GolferStatistics,
     GolferUpdate,
 )
+from app.models.responses import OkResponse
 from app.models.user import User
 from app.utilities.dates import default_handicap_window
 
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/golfers", tags=["Golfers"])
 
 
 @router.get("/", response_model=GolferDataWithCount)
-async def read_golfers(
+def read_golfers(
     *,
     session: Session = Depends(get_sql_db_session),
     offset: int = Query(default=0, ge=0),
@@ -44,8 +44,8 @@ async def read_golfers(
     )
 
 
-@router.get("/info", response_model=List[GolferRead])
-async def read_all_golfers(*, session: Session = Depends(get_sql_db_session)):
+@router.get("/info", response_model=list[GolferRead])
+def read_all_golfers(*, session: Session = Depends(get_sql_db_session)):
     return db_golfers.get_all(session=session)
 
 
@@ -87,7 +87,7 @@ def validate_golfer_name(
 
 
 @router.post("/", response_model=GolferRead)
-async def create_golfer(
+def create_golfer(
     *, session: Session = Depends(get_sql_db_session), golfer: GolferCreate
 ):
     # Validate entries
@@ -113,7 +113,7 @@ async def create_golfer(
 
 
 @router.get("/{golfer_id}", response_model=GolferData)
-async def read_golfer(
+def read_golfer(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int,
@@ -143,7 +143,7 @@ async def read_golfer(
 
 
 @router.patch("/{golfer_id}", response_model=GolferRead)
-async def update_golfer(
+def update_golfer(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -173,8 +173,8 @@ async def update_golfer(
     return golfer_db
 
 
-@router.delete("/{golfer_id}")
-async def delete_golfer(
+@router.delete("/{golfer_id}", response_model=OkResponse)
+def delete_golfer(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -193,8 +193,8 @@ async def delete_golfer(
     return {"ok": True}
 
 
-@router.get("/{golfer_id}/teams", response_model=List[GolferTeamData])
-async def read_golfer_team_data(
+@router.get("/{golfer_id}/teams", response_model=list[GolferTeamData])
+def read_golfer_team_data(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int,
@@ -206,7 +206,7 @@ async def read_golfer_team_data(
 
 
 @router.get("/{golfer_id}/statistics", response_model=GolferStatistics)
-async def get_statistics(
+def get_statistics(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int,

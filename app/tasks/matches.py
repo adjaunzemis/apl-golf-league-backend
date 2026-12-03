@@ -6,7 +6,7 @@ from app.database import matches as db_matches
 from app.models.match import MatchCreate
 
 
-async def initialize_matches_for_flight(
+def initialize_matches_for_flight(
     *,
     session: Session,
     flight_id: int,

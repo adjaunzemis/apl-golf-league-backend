@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.models.responses import ApiInfo, Heartbeat
 from app.routers import (
     courses,
     flights,
@@ -96,16 +97,16 @@ app.add_middleware(
 )
 
 
-@app.get("/")
-async def get_info():
+@app.get("/", response_model=ApiInfo)
+def get_info():
     """
     Returns API info.
     """
     return {"title": app.title, "description": app.description, "version": app.version}
 
 
-@app.get("/heartbeat/", tags=["Heartbeat"])
-async def get_heartbeat():
+@app.get("/heartbeat/", tags=["Heartbeat"], response_model=Heartbeat)
+def get_heartbeat():
     """
     Heartbeat for checking connection to API.
     """

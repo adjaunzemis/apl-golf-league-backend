@@ -11,7 +11,7 @@ router = APIRouter(prefix="/substitutes", tags=["Substitutes"])
 
 
 @router.get("/", response_model=list[Substitute])
-async def get_substitutes(
+def get_substitutes(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int | None = Query(None, description="Flight identifier"),
@@ -20,7 +20,7 @@ async def get_substitutes(
 
 
 @router.post("/", response_model=Substitute)
-async def create_substitute(
+def create_substitute(
     *,
     session: Session = Depends(get_sql_db_session),
     new_substitute: SubstituteCreate = Body(..., description="New substitute to add"),
@@ -39,7 +39,7 @@ async def create_substitute(
 
 
 @router.delete("/")
-async def delete_substitute(
+def delete_substitute(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),

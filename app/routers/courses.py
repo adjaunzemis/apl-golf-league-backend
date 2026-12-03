@@ -1,5 +1,4 @@
 from http import HTTPStatus
-from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.exceptions import HTTPException
@@ -14,14 +13,15 @@ from app.models.course import (
     CourseRead,
     CourseReadWithTracks,
 )
+from app.models.responses import OkResponse
 from app.models.tee import TeeReadWithHoles
 from app.models.user import User
 
 router = APIRouter(prefix="/courses", tags=["Courses"])
 
 
-@router.get("/", response_model=List[CourseRead])
-async def read_courses(
+@router.get("/", response_model=list[CourseRead])
+def read_courses(
     *,
     session: Session = Depends(get_sql_db_session),
     include_inactive: bool = Query(default=False),
@@ -30,7 +30,7 @@ async def read_courses(
 
     # Exclude inactive courses
     if not include_inactive:
-        courses_filtered: List[Course] = []
+        courses_filtered: list[Course] = []
         course_names = set([course.name for course in courses])
         for course_name in course_names:
             course_matches = list(filter(lambda c: c.name == course_name, courses))
@@ -47,9 +47,7 @@ async def read_courses(
 
 
 @router.get("/{course_id}", response_model=CourseReadWithTracks)
-async def read_course(
-    *, session: Session = Depends(get_sql_db_session), course_id: int
-):
+def read_course(*, session: Session = Depends(get_sql_db_session), course_id: int):
     course_db = db_courses.get_course(session, course_id)
     if not course_db:
         raise HTTPException(status_code=404, detail="Course not found")
@@ -63,7 +61,7 @@ async def read_course(
 
 
 @router.post("/", response_model=CourseRead)
-async def create_course(
+def create_course(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -81,7 +79,7 @@ async def create_course(
 
 
 @router.put("/{course_id}", response_model=CourseRead)
-async def update_course(
+def update_course(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -105,8 +103,8 @@ async def update_course(
     return save_course(session=session, course_data=course_data)
 
 
-@router.delete("/{course_id}")
-async def delete_course(
+@router.delete("/{course_id}", response_model=OkResponse)
+def delete_course(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -128,7 +126,7 @@ async def delete_course(
 
 
 @router.get("/tees/{tee_id}", response_model=TeeReadWithHoles)
-async def read_tee(*, session: Session = Depends(get_sql_db_session), tee_id: int):
+def read_tee(*, session: Session = Depends(get_sql_db_session), tee_id: int):
     tee_db = db_courses.get_tee(session, tee_id)
     if not tee_db:
         raise HTTPException(status_code=404, detail="Tee not found")
@@ -140,7 +138,7 @@ def validate_course_data(
     *,
     session: Session,
     course_data: CourseData,
-    exclude_course_id: Optional[int] = None,
+    exclude_course_id: int | None = None,
 ) -> None:
     """Raises exception if given course data is not valid for creation/update."""
     # Check if course name and year are valid
@@ -171,7 +169,7 @@ def save_course(*, session: Session, course_data: CourseData) -> CourseRead:
         course_db = db_courses.upsert_course(session, course_data)
     except NotFoundError as e:
         session.rollback()
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e)) from e
     session.commit()
     session.refresh(course_db)
     return course_db

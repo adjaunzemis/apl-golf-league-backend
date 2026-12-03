@@ -1,10 +1,10 @@
 import copy
 import re
 from http import HTTPStatus
-from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.exceptions import HTTPException
+from loguru import logger
 from sqlmodel import Session
 
 from app.database import flights as db_flights
@@ -37,14 +37,14 @@ class TeamGolferSignupData(APLGLBaseModel):
 
 
 class TeamSignupData(APLGLBaseModel):
-    flight_id: Optional[int] = None
-    tournament_id: Optional[int] = None
+    flight_id: int | None = None
+    tournament_id: int | None = None
     name: str
-    golfer_data: List[TeamGolferSignupData]
+    golfer_data: list[TeamGolferSignupData]
 
 
-@router.get("/", response_model=List[TeamRead])
-async def read_teams(
+@router.get("/", response_model=list[TeamRead])
+def read_teams(
     *,
     session: Session = Depends(get_sql_db_session),
     offset: int = Query(default=0, ge=0),
@@ -54,7 +54,7 @@ async def read_teams(
 
 
 @router.get("/{team_id}", response_model=FlightTeamWithMatchData)
-async def read_team(*, session: Session = Depends(get_sql_db_session), team_id: int):
+def read_team(*, session: Session = Depends(get_sql_db_session), team_id: int):
     team_db = db_teams.get_by_id(session, team_id)
     if team_db is None:
         raise HTTPException(
@@ -89,7 +89,7 @@ async def read_team(*, session: Session = Depends(get_sql_db_session), team_id: 
 
 
 @router.post("/", response_model=TeamRead)
-async def create_team(
+def create_team(
     *, session: Session = Depends(get_sql_db_session), team_data: TeamSignupData
 ):
     # Validate sign-ups
@@ -113,7 +113,7 @@ async def create_team(
 
 
 @router.put("/{team_id}", response_model=TeamRead)
-async def update_team(
+def update_team(
     *,
     session: Session = Depends(get_sql_db_session),
     team_id: int,
@@ -136,8 +136,8 @@ async def update_team(
     return team_db
 
 
-@router.delete("/{team_id}")
-async def delete_team(
+@router.delete("/{team_id}", response_model=TeamRead)
+def delete_team(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -163,7 +163,7 @@ async def delete_team(
         )
 
         for flight_team_link_db in db_teams.remove_team_from_flights(session, team_id):
-            print(
+            logger.info(
                 f"Deleting flight-team link: flight_id={flight_team_link_db.flight_id}"
             )
 
@@ -179,12 +179,12 @@ async def delete_team(
         for tournament_team_link_db in db_teams.remove_team_from_tournaments(
             session, team_id
         ):
-            print(
+            logger.info(
                 f"Deleting tournament-team link: tournament_id={tournament_team_link_db.tournament_id}"
             )
 
     # Remove team
-    print(f"Deleting team: id={team_db.id}")
+    logger.info(f"Deleting team: id={team_db.id}")
     db_teams.delete_team(session, team_db)
 
     # Commit database changes
@@ -196,7 +196,7 @@ def validate_team_signup_data(
     *,
     session: Session,
     team_data: TeamSignupData,
-    exclude_team_id: Optional[int] = None,
+    exclude_team_id: int | None = None,
 ) -> None:
     """Raises exception if given team signup data is not valid for creation/update."""
     # Check if flight/tournament selection is valid
@@ -437,7 +437,7 @@ def update_team_signups(
                 detail=f"Unable to find link for golfer '{existing_golfer.name}' to team '{team_db.name}' (id={team_db.id})",
             )
         if existing_golfer.id not in updated_golfer_ids:  # remove
-            print(
+            logger.info(
                 f"Deleting team-golfer link: golfer_id={team_golfer_link_db.golfer_id}, team_id={team_golfer_link_db.team_id}"
             )
             db_teams.delete_golfer_link(session, team_golfer_link_db)
@@ -455,7 +455,7 @@ def update_team_signups(
                         session, golfer_id=existing_golfer.id, year=flight_year
                     )
                     if (payment_db is not None) and (payment_db.amount_paid == 0):
-                        print(
+                        logger.info(
                             f"Deleting league dues payment record: golfer_id={payment_db.golfer_id}, year={flight_year}"
                         )
                         db_payments.delete_league_dues_payment(session, payment_db)
@@ -466,7 +466,7 @@ def update_team_signups(
                     golfer_id=existing_golfer.id,
                 )
                 if (payment_db is not None) and (payment_db.amount_paid == 0):
-                    print(
+                    logger.info(
                         f"Deleting tournament entry fee payment record: tournament_id={payment_db.tournament_id}, golfer_id={payment_db.golfer_id}"
                     )
                     db_payments.delete_tournament_entry_fee_payment(session, payment_db)

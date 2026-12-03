@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 from fastapi_mail import FastMail, MessageSchema, MessageType
@@ -109,7 +110,7 @@ def get_handicap_index_data(
     return data
 
 
-async def update_golfer_handicaps(
+def update_golfer_handicaps(
     *,
     session: Session,
     prior_end_date: datetime,
@@ -260,8 +261,12 @@ async def update_golfer_handicaps(
             subtype=MessageType.html,
         )
         fm = FastMail(get_email_config())
-        await fm.send_message(
-            message=message, template_name="handicap_update_report.html"
+        # This task runs in a worker thread (FastAPI runs sync background
+        # tasks in a thread pool), which has no event loop of its own
+        asyncio.run(
+            fm.send_message(
+                message=message, template_name="handicap_update_report.html"
+            )
         )
 
     return updates_info
@@ -290,12 +295,12 @@ def recalculate_hole_results(
         Default: False
 
     """
-    print(f"Recalculating hole results for {year} season")
+    logger.info(f"Recalculating hole results for {year} season")
     ahs = APLHandicapSystem()
     round_data = db_rounds.get_rounds_with_golfer_links_since(
         session, datetime(year, 1, 1, tzinfo=timezone.utc)
     )
-    print(f"Analyzing {len(round_data)} rounds")
+    logger.info(f"Analyzing {len(round_data)} rounds")
     round_error_counter = 0
     for round_db, round_golfer_link_db, golfer_db in round_data:
         hole_results_db = db_rounds.get_hole_result_records(session, round_db.id)
@@ -319,12 +324,12 @@ def recalculate_hole_results(
                 or (net_score != hole_result_db.net_score)
             ):
                 if not error_found_in_round:
-                    print(
+                    logger.info(
                         f"Golfer: {golfer_db.name}, Date: {round_db.date_played}, Course Handicap: {round_golfer_link_db.playing_handicap}"
                     )
                     error_found_in_round = True
                     round_error_counter += 1
-                print(
+                logger.info(
                     f"Hole #{hole_db.number}: Par={hole_db.par}, SI={hole_db.stroke_index}, HS={handicap_strokes}, Gross={hole_result_db.gross_score}, Old AG={hole_result_db.adjusted_gross_score}, New AG={adj_gross_score}"
                 )
                 if not dry_run:
@@ -345,4 +350,4 @@ def recalculate_hole_results(
                 )
     if not dry_run:
         session.commit()  # save all corrections at once
-    print(f"Corrected errors in {round_error_counter} rounds")
+    logger.info(f"Corrected errors in {round_error_counter} rounds")

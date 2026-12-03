@@ -1,5 +1,4 @@
 from http import HTTPStatus
-from typing import List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlmodel import Session
@@ -27,7 +26,7 @@ router = APIRouter(prefix="/payments", tags=["Payments"])
 
 class LeagueDuesPaymentData(LeagueDuesPaymentRead):
     golfer_name: str
-    golfer_email: Optional[str]
+    golfer_email: str | None
 
 
 class LeagueDuesPaymentInfo(APLGLBaseModel):
@@ -42,7 +41,7 @@ class LeagueDuesPaymentInfo(APLGLBaseModel):
 
 
 class LeagueDuesPaypalTransactionItem(APLGLBaseModel):
-    id: Optional[int] = None
+    id: int | None = None
     golfer_id: int
     type: LeagueDuesType
 
@@ -51,16 +50,16 @@ class LeagueDuesPaypalTransaction(APLGLBaseModel):
     year: int
     amount: float
     description: str
-    items: List[LeagueDuesPaypalTransactionItem]
-    resource_id: Optional[str] = None
-    update_time: Optional[str] = None
-    payer_name: Optional[str] = None
-    payer_email: Optional[str] = None
+    items: list[LeagueDuesPaypalTransactionItem]
+    resource_id: str | None = None
+    update_time: str | None = None
+    payer_name: str | None = None
+    payer_email: str | None = None
 
 
 class TournamentEntryFeePaymentData(TournamentEntryFeePaymentRead):
     golfer_name: str
-    golfer_email: Optional[str]
+    golfer_email: str | None
 
 
 class TournamentEntryFeePaymentInfo(APLGLBaseModel):
@@ -76,7 +75,7 @@ class TournamentEntryFeePaymentInfo(APLGLBaseModel):
 
 
 class TournamentEntryFeePaypalTransactionItem(APLGLBaseModel):
-    id: Optional[int] = None
+    id: int | None = None
     golfer_id: int
     type: TournamentEntryFeeType
 
@@ -86,22 +85,22 @@ class TournamentEntryFeePaypalTransaction(APLGLBaseModel):
     tournament_id: int
     amount: float
     description: str
-    items: List[TournamentEntryFeePaypalTransactionItem]
-    resource_id: Optional[str] = None
-    update_time: Optional[str] = None
-    payer_name: Optional[str] = None
-    payer_email: Optional[str] = None
+    items: list[TournamentEntryFeePaypalTransactionItem]
+    resource_id: str | None = None
+    update_time: str | None = None
+    payer_name: str | None = None
+    payer_email: str | None = None
 
 
-@router.get("/dues/amounts", response_model=List[LeagueDuesRead])
-async def read_league_dues_amounts_for_year(
+@router.get("/dues/amounts", response_model=list[LeagueDuesRead])
+def read_league_dues_amounts_for_year(
     *, session: Session = Depends(get_sql_db_session), year: int
 ):
     return db_payments.get_league_dues(session, year)
 
 
-@router.get("/dues/info", response_model=List[LeagueDuesPaymentInfo])
-async def read_league_dues_payment_info_for_year(
+@router.get("/dues/info", response_model=list[LeagueDuesPaymentInfo])
+def read_league_dues_payment_info_for_year(
     *, session: Session = Depends(get_sql_db_session), year: int
 ):
     payment_query_data = db_payments.get_league_dues_payments_with_golfers(
@@ -122,8 +121,8 @@ async def read_league_dues_payment_info_for_year(
     ]
 
 
-@router.get("/dues/data", response_model=List[LeagueDuesPaymentData])
-async def read_league_dues_payment_data_for_year(
+@router.get("/dues/data", response_model=list[LeagueDuesPaymentData])
+def read_league_dues_payment_data_for_year(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -157,7 +156,7 @@ async def read_league_dues_payment_data_for_year(
 
 
 @router.post("/dues")
-async def post_league_dues_paypal_transaction(
+def post_league_dues_paypal_transaction(
     *,
     session: Session = Depends(get_sql_db_session),
     transaction: LeagueDuesPaypalTransaction = Body(...),
@@ -204,15 +203,15 @@ async def post_league_dues_paypal_transaction(
             # Cache first payment id of group of items
             if first_item_payment_id is None:
                 first_item_payment_id = payment_db.id
-    except:
+    except Exception as e:
         raise HTTPException(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             detail="Unexpected error processing PayPal transaction - please contact treasurer or webmaster!",
-        )
+        ) from e
 
 
 @router.patch("/dues/{payment_id}", response_model=LeagueDuesPaymentRead)
-async def update_league_dues_payment(
+def update_league_dues_payment(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -233,9 +232,9 @@ async def update_league_dues_payment(
 
 
 @router.get(
-    "/fees/info/{tournament_id}", response_model=List[TournamentEntryFeePaymentInfo]
+    "/fees/info/{tournament_id}", response_model=list[TournamentEntryFeePaymentInfo]
 )
-async def read_tournament_entry_fees_payment_info(
+def read_tournament_entry_fees_payment_info(
     *, session: Session = Depends(get_sql_db_session), tournament_id: int
 ):
     payment_query_data = db_payments.get_tournament_entry_fee_payments_with_golfers(
@@ -258,9 +257,9 @@ async def read_tournament_entry_fees_payment_info(
 
 
 @router.get(
-    "/fees/data/{tournament_id}", response_model=List[TournamentEntryFeePaymentData]
+    "/fees/data/{tournament_id}", response_model=list[TournamentEntryFeePaymentData]
 )
-async def read_tournament_entry_fee_payment_data(
+def read_tournament_entry_fee_payment_data(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -295,7 +294,7 @@ async def read_tournament_entry_fee_payment_data(
 
 
 @router.post("/fees")
-async def post_tournament_entry_fee_paypal_transaction(
+def post_tournament_entry_fee_paypal_transaction(
     *,
     session: Session = Depends(get_sql_db_session),
     transaction: TournamentEntryFeePaypalTransaction = Body(...),
@@ -354,15 +353,15 @@ async def post_tournament_entry_fee_paypal_transaction(
             # Cache first payment id of group of items
             if first_item_payment_id is None:
                 first_item_payment_id = payment_db.id
-    except:
+    except Exception as e:
         raise HTTPException(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             detail="Unexpected error processing PayPal transaction - please contact treasurer or webmaster!",
-        )
+        ) from e
 
 
 @router.patch("/fees/{payment_id}", response_model=TournamentEntryFeePaymentRead)
-async def update_tournament_entry_fee_payment(
+def update_tournament_entry_fee_payment(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),

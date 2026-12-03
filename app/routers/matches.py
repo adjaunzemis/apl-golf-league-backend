@@ -24,6 +24,7 @@ from app.models.match import (
     MatchValidationRequest,
     MatchValidationResponse,
 )
+from app.models.responses import OkResponse
 from app.models.round import Round, RoundType, ScoringType
 from app.models.user import User
 from app.utilities import scoring
@@ -70,7 +71,7 @@ class MatchInput(APLGLBaseModel):
 
 
 @router.get("/", response_model=MatchDataWithCount)
-async def read_matches(
+def read_matches(
     *,
     session: Session = Depends(get_sql_db_session),
     team_id: int = Query(default=None, ge=0),
@@ -90,7 +91,7 @@ async def read_matches(
 
 
 @router.post("/", response_model=MatchRead)
-async def create_match(
+def create_match(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -134,7 +135,7 @@ async def create_match(
 
 
 @router.get("/{match_id}", response_model=MatchData)
-async def read_match(*, session: Session = Depends(get_sql_db_session), match_id: int):
+def read_match(*, session: Session = Depends(get_sql_db_session), match_id: int):
     match_db = db_matches.get_matches_by_ids(session=session, match_ids=(match_id,))
     if (not match_db) or (len(match_db) != 1):
         raise HTTPException(status_code=404, detail="Match not found")
@@ -142,7 +143,7 @@ async def read_match(*, session: Session = Depends(get_sql_db_session), match_id
 
 
 @router.patch("/{match_id}", response_model=MatchRead)
-async def update_match(
+def update_match(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -165,8 +166,8 @@ async def update_match(
     return match_db
 
 
-@router.delete("/{match_id}")
-async def delete_match(
+@router.delete("/{match_id}", response_model=OkResponse)
+def delete_match(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -190,7 +191,7 @@ async def delete_match(
 
 
 @router.post("/rounds", response_model=MatchData)
-async def post_match_rounds(
+def post_match_rounds(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -325,5 +326,5 @@ async def post_match_rounds(
 
 
 @router.post("/validate/", response_model=MatchValidationResponse)
-async def validate_match(*, match: MatchValidationRequest):
+def validate_match(*, match: MatchValidationRequest):
     return scoring.validate_match(match)

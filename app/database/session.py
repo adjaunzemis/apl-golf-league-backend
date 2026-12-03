@@ -14,7 +14,7 @@ from sqlmodel import Session, create_engine
 from app.config import get_settings
 
 
-@lru_cache()
+@lru_cache
 def get_sql_db_uri() -> str:
     settings = get_settings()
     return (
@@ -25,7 +25,7 @@ def get_sql_db_uri() -> str:
     )
 
 
-@lru_cache()
+@lru_cache
 def get_sql_db_engine() -> Engine:
     settings = get_settings()
     return create_engine(
@@ -37,7 +37,7 @@ def get_sql_db_engine() -> Engine:
     )
 
 
-def get_sql_db_session() -> Generator[Session, None, None]:
+def get_sql_db_session() -> Generator[Session]:
     """FastAPI dependency yielding a database session for one request."""
     with Session(get_sql_db_engine()) as session:
         yield session

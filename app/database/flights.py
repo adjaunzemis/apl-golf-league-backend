@@ -295,7 +295,7 @@ def get_statistics(session: Session, flight_id: int) -> FlightStatistics:
         .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
         .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
         .join(TeamGolferLink, onclause=TeamGolferLink.golfer_id == Golfer.id)
-        .where(Match.id.in_((match.match_id for match in match_summaries)))
+        .where(Match.id.in_(match.match_id for match in match_summaries))
         .where(TeamGolferLink.team_id.in_((Match.home_team_id, Match.away_team_id)))
     ).all()
 

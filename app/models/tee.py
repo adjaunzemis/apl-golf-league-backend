@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import Column
 from sqlalchemy import Enum as SAEnum
@@ -37,14 +37,14 @@ class TeeBase(APLGLBaseModel):
     )
     rating: float
     slope: int
-    color: Optional[str]
-    track_id: Optional[int] = Field(default=None, foreign_key="track.id")
+    color: str | None
+    track_id: int | None = Field(default=None, foreign_key="track.id")
 
 
 class Tee(TeeBase, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    track: Optional["Track"] = Relationship(back_populates="tees")
-    holes: List[Hole] = Relationship(back_populates="tee")
+    id: int | None = Field(default=None, primary_key=True)
+    track: Optional["Track"] = Relationship(back_populates="tees")  # noqa: UP045
+    holes: list[Hole] = Relationship(back_populates="tee")
 
     @property
     def par(self) -> int:
@@ -56,12 +56,12 @@ class TeeCreate(TeeBase):
 
 
 class TeeUpdate(APLGLBaseModel):
-    name: Optional[str] = None
-    gender: Optional[TeeGender] = None
-    rating: Optional[float] = None
-    slope: Optional[int] = None
-    color: Optional[str] = None
-    track_id: Optional[int] = None
+    name: str | None = None
+    gender: TeeGender | None = None
+    rating: float | None = None
+    slope: int | None = None
+    color: str | None = None
+    track_id: int | None = None
 
 
 class TeeRead(TeeBase):
@@ -69,4 +69,4 @@ class TeeRead(TeeBase):
 
 
 class TeeReadWithHoles(TeeRead):
-    holes: List[HoleRead] = None
+    holes: list[HoleRead] = None

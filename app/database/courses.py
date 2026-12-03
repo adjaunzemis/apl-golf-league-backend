@@ -185,7 +185,7 @@ def upsert_track(session: Session, track_data: TrackData, course_id: int) -> Tra
         for key, value in track_dict.items():
             if key != "tees":
                 setattr(track_db, key, value)
-    setattr(track_db, "course_id", course_id)
+    track_db.course_id = course_id
     session.add(track_db)
     session.flush()
     session.refresh(track_db)
@@ -209,7 +209,7 @@ def upsert_tee(session: Session, tee_data: TeeData, track_id: int) -> Tee:
         for key, value in tee_dict.items():
             if key != "holes":
                 setattr(tee_db, key, value)
-    setattr(tee_db, "track_id", track_id)
+    tee_db.track_id = track_id
     session.add(tee_db)
     session.flush()
     session.refresh(tee_db)
@@ -232,7 +232,7 @@ def upsert_hole(session: Session, hole_data: HoleData, tee_id: int) -> Hole:
         track_dict = hole_data.model_dump(exclude_unset=True)
         for key, value in track_dict.items():
             setattr(hole_db, key, value)
-    setattr(hole_db, "tee_id", tee_id)
+    hole_db.tee_id = tee_id
     session.add(hole_db)
     session.flush()
     session.refresh(hole_db)

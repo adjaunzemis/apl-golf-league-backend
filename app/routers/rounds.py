@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from typing import List
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.exceptions import HTTPException
@@ -17,6 +16,7 @@ from app.models.hole_result import (
     HoleResultSubmissionResponse,
     HoleResultUpdate,
 )
+from app.models.responses import OkResponse
 from app.models.round import (
     Round,
     RoundCreate,
@@ -38,8 +38,8 @@ from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 router = APIRouter(prefix="/rounds", tags=["Rounds"])
 
 
-@router.get("/", response_model=List[RoundResults])
-async def read_rounds(
+@router.get("/", response_model=list[RoundResults])
+def read_rounds(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int | None = Query(default=None, ge=0),
@@ -70,7 +70,7 @@ async def read_rounds(
 
 
 @router.post("/", response_model=RoundRead)
-async def create_round(
+def create_round(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -83,7 +83,7 @@ async def create_round(
 
 
 @router.get("/{round_id}", response_model=RoundReadWithData)
-async def read_round(*, session: Session = Depends(get_sql_db_session), round_id: int):
+def read_round(*, session: Session = Depends(get_sql_db_session), round_id: int):
     round_db = db_rounds.get_round(session, round_id)
     if not round_db:
         raise HTTPException(status_code=404, detail="Round not found")
@@ -91,7 +91,7 @@ async def read_round(*, session: Session = Depends(get_sql_db_session), round_id
 
 
 @router.patch("/{round_id}", response_model=RoundRead)
-async def update_round(
+def update_round(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -106,8 +106,8 @@ async def update_round(
     return round_db
 
 
-@router.delete("/{round_id}")
-async def delete_round(
+@router.delete("/{round_id}", response_model=OkResponse)
+def delete_round(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -120,8 +120,8 @@ async def delete_round(
     return {"ok": True}
 
 
-@router.get("/hole_results/", response_model=List[HoleResultRead])
-async def read_hole_results(
+@router.get("/hole_results/", response_model=list[HoleResultRead])
+def read_hole_results(
     *,
     session: Session = Depends(get_sql_db_session),
     offset: int = Query(default=0, ge=0),
@@ -131,7 +131,7 @@ async def read_hole_results(
 
 
 @router.post("/hole_results/", response_model=HoleResultRead)
-async def create_hole_result(
+def create_hole_result(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -144,7 +144,7 @@ async def create_hole_result(
 
 
 @router.get("/hole_results/{hole_result_id}", response_model=HoleResultReadWithHole)
-async def read_hole_result(
+def read_hole_result(
     *, session: Session = Depends(get_sql_db_session), hole_result_id: int
 ):
     hole_result_db = db_rounds.get_hole_result(session, hole_result_id)
@@ -154,7 +154,7 @@ async def read_hole_result(
 
 
 @router.patch("/hole_results/{hole_result_id}", response_model=HoleResultRead)
-async def update_hole_result(
+def update_hole_result(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -169,8 +169,8 @@ async def update_hole_result(
     return hole_result_db
 
 
-@router.delete("/hole_results/{hole_result_id}")
-async def delete_hole_result(
+@router.delete("/hole_results/{hole_result_id}", response_model=OkResponse)
+def delete_hole_result(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -184,12 +184,12 @@ async def delete_hole_result(
 
 
 @router.post("/validate/", response_model=RoundValidationResponse)
-async def validate_round(*, round: RoundValidationRequest):
+def validate_round(*, round: RoundValidationRequest):
     return scoring.validate_round(round)
 
 
 @router.post("/submit/", response_model=RoundSubmissionResponse)
-async def submit_round(
+def submit_round(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -315,7 +315,7 @@ async def submit_round(
 
 
 @router.patch("/golfer/", response_model=RoundReadWithData)
-async def update_round_golfer_link(
+def update_round_golfer_link(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -358,7 +358,7 @@ async def update_round_golfer_link(
 
 
 @router.patch("/playing-handicap/", response_model=RoundReadWithData)
-async def update_round_golfer_playing_handicap(
+def update_round_golfer_playing_handicap(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),

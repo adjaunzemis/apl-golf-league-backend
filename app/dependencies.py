@@ -17,7 +17,7 @@ from app.database.session import get_sql_db_uri as get_sql_db_uri
 from app.models.user import User
 
 
-@lru_cache()
+@lru_cache
 def get_email_config() -> ConnectionConfig:
     settings = get_settings()
     return ConnectionConfig(
@@ -84,7 +84,7 @@ def create_access_token(*, data: dict):
     return encoded_jwt
 
 
-async def get_current_user(
+def get_current_user(
     *,
     session: Session = Depends(get_sql_db_session),
     token: str = Depends(oauth2_scheme),
@@ -103,15 +103,15 @@ async def get_current_user(
         username: str = payload.get("sub")
         if username is None:
             raise credentials_exception
-    except jwt.InvalidTokenError:
-        raise credentials_exception
+    except jwt.InvalidTokenError as e:
+        raise credentials_exception from e
     user = get_user(session=session, username=username)
     if user is None:
         raise credentials_exception
     return user
 
 
-async def get_current_active_user(current_user: User = Depends(get_current_user)):
+def get_current_active_user(current_user: User = Depends(get_current_user)):
     if current_user.disabled:
         raise HTTPException(status_code=400, detail="Inactive user")
     return current_user

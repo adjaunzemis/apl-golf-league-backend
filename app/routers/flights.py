@@ -13,8 +13,20 @@ from app.database.exceptions import NotFoundError
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.composite import FlightData
-from app.models.flight import FlightCreate, FlightInfo, FlightRead
+from app.models.division import FlightDivision
+from app.models.flight import (
+    FlightCreate,
+    FlightFreeAgentGolfer,
+    FlightGolfer,
+    FlightInfo,
+    FlightRead,
+    FlightStandings,
+    FlightStatistics,
+    FlightTeam,
+)
 from app.models.match import MatchSummary
+from app.models.responses import OkResponse
+from app.models.team import TeamRead
 from app.models.user import User
 from app.tasks.matches import initialize_matches_for_flight
 
@@ -22,7 +34,7 @@ router = APIRouter(prefix="/flights", tags=["Flights"])
 
 
 @router.get("/", response_model=list[FlightInfo])
-async def read_flights(
+def read_flights(
     *,
     session: Session = Depends(get_sql_db_session),
     year: int = Query(default=None, ge=2000),
@@ -36,9 +48,7 @@ async def read_flights(
 
 
 @router.get("/{flight_id}", response_model=FlightData)
-async def read_flight(
-    *, session: Session = Depends(get_sql_db_session), flight_id: int
-):
+def read_flight(*, session: Session = Depends(get_sql_db_session), flight_id: int):
     # Query database for selected flight, error if not found
     flight_data = db_flights.get_flights(session=session, flight_ids=(flight_id,))
     if (not flight_data) or (len(flight_data) == 0):
@@ -73,7 +83,7 @@ async def read_flight(
 
 
 @router.post("/", response_model=FlightRead)
-async def create_flight(
+def create_flight(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -91,7 +101,7 @@ async def create_flight(
 
 
 @router.put("/{flight_id}", response_model=FlightRead)
-async def update_flight(
+def update_flight(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -113,8 +123,8 @@ async def update_flight(
     return save_flight(session=session, flight_data=flight)
 
 
-@router.delete("/{flight_id}")
-async def delete_flight(
+@router.delete("/{flight_id}", response_model=OkResponse)
+def delete_flight(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -139,14 +149,14 @@ def save_flight(*, session: Session, flight_data: FlightCreate) -> FlightRead:
         flight_db = db_flights.upsert_flight(session, flight_data)
     except NotFoundError as e:
         session.rollback()
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e)) from e
     session.commit()
     session.refresh(flight_db)
     return flight_db
 
 
-@router.get("/info/{flight_id}")
-async def get_info(
+@router.get("/info/{flight_id}", response_model=FlightInfo)
+def get_info(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -154,8 +164,8 @@ async def get_info(
     return db_flights.get_info(session=session, flight_id=flight_id)
 
 
-@router.get("/divisions/{flight_id}")
-async def get_divisions(
+@router.get("/divisions/{flight_id}", response_model=list[FlightDivision])
+def get_divisions(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -163,8 +173,8 @@ async def get_divisions(
     return db_flights.get_divisions(session=session, flight_id=flight_id)
 
 
-@router.get("/teams/{flight_id}")
-async def get_teams(
+@router.get("/teams/{flight_id}", response_model=list[FlightTeam])
+def get_teams(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -172,8 +182,8 @@ async def get_teams(
     return db_flights.get_teams(session=session, flight_id=flight_id)
 
 
-@router.get("/substitutes/{flight_id}")
-async def get_substitutes(
+@router.get("/substitutes/{flight_id}", response_model=list[FlightGolfer])
+def get_substitutes(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -181,8 +191,8 @@ async def get_substitutes(
     return db_flights.get_substitutes(session=session, flight_id=flight_id)
 
 
-@router.get("/free-agents/{flight_id}")
-async def get_free_agents(
+@router.get("/free-agents/{flight_id}", response_model=list[FlightFreeAgentGolfer])
+def get_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -190,8 +200,8 @@ async def get_free_agents(
     return db_flights.get_free_agents(session=session, flight_id=flight_id)
 
 
-@router.get("/matches/{flight_id}")
-async def get_matches(
+@router.get("/matches/{flight_id}", response_model=list[MatchSummary])
+def get_matches(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -199,8 +209,8 @@ async def get_matches(
     return db_flights.get_match_summaries(session=session, flight_id=flight_id)
 
 
-@router.get("/standings/{flight_id}")
-async def get_standings(
+@router.get("/standings/{flight_id}", response_model=FlightStandings)
+def get_standings(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -208,8 +218,8 @@ async def get_standings(
     return db_flights.get_standings(session=session, flight_id=flight_id)
 
 
-@router.get("/statistics/{flight_id}")
-async def get_statistics(
+@router.get("/statistics/{flight_id}", response_model=FlightStatistics)
+def get_statistics(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -222,8 +232,8 @@ class MoveTeamRequest(APLGLBaseModel):
     flight_id: int
 
 
-@router.patch("/move-team")
-async def move_team(
+@router.patch("/move-team", response_model=TeamRead)
+def move_team(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -317,8 +327,8 @@ class InitializeScheduleRequest(APLGLBaseModel):
     force: bool = False
 
 
-@router.post("/initialize-schedule")
-async def initialize_schedule(
+@router.post("/initialize-schedule", response_model=list[list[int | None]])
+def initialize_schedule(
     request: InitializeScheduleRequest, session: Session = Depends(get_sql_db_session)
 ):
     if request.bye_weeks_by_team is None:
@@ -334,7 +344,7 @@ async def initialize_schedule(
     )
 
     try:
-        matchup_matrix = await initialize_matches_for_flight(
+        matchup_matrix = initialize_matches_for_flight(
             session=session,
             flight_id=request.flight_id,
             bye_weeks_by_team=bye_week_requests,
@@ -345,4 +355,4 @@ async def initialize_schedule(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"{e}"
-        )
+        ) from e
