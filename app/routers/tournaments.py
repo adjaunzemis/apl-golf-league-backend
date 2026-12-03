@@ -39,6 +39,14 @@ from app.utilities.apl_handicap_system import APLHandicapSystem
 router = APIRouter(prefix="/tournaments", tags=["Tournaments"])
 
 
+def ensure_tournament_exists(session: Session, tournament_id: int) -> None:
+    """Raises 404 when the tournament doesn't exist."""
+    if db_tournaments.get_by_id(session, tournament_id) is None:
+        raise HTTPException(
+            status_code=HTTPStatus.NOT_FOUND, detail="Tournament not found"
+        )
+
+
 class TournamentInput(APLGLBaseModel):
     tournament_id: int
     date_played: datetime
@@ -270,6 +278,7 @@ def get_info(
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
 ):
+    ensure_tournament_exists(session, tournament_id)
     return db_tournaments.get_info(session=session, tournament_id=tournament_id)
 
 
@@ -317,6 +326,10 @@ def get_rounds_for_team(
     session: Session = Depends(get_sql_db_session),
     team_id: int = Path(..., description="Team identifier"),
 ):
+    if db_teams.get_tournament_id_for_team(session, team_id) is None:
+        raise HTTPException(
+            status_code=HTTPStatus.NOT_FOUND, detail="Tournament team not found"
+        )
     return db_tournaments.get_rounds_for_team(session=session, team_id=team_id)
 
 
@@ -326,6 +339,7 @@ def get_standings(
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
 ):
+    ensure_tournament_exists(session, tournament_id)
     return db_tournaments.get_standings(session=session, tournament_id=tournament_id)
 
 
@@ -349,6 +363,7 @@ def get_handicaps(
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
 ):
+    ensure_tournament_exists(session, tournament_id)
     return compile_tournament_handicaps(session=session, tournament_id=tournament_id)
 
 

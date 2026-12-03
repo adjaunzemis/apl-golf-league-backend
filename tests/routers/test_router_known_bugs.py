@@ -27,10 +27,6 @@ def test_tournament_at_course_without_address(
     assert response.status_code == status.HTTP_200_OK
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Unknown ids raise inside the repository and return 500 instead of 404 #350",
-)
 @pytest.mark.parametrize(
     "url",
     [
@@ -68,3 +64,30 @@ def test_tournament_info_allows_empty_optional_fields():
         num_teams=0,
     )
     assert info.address is None
+
+
+def test_team_rounds_for_flight_team_returns_404(league: League, client: TestClient):
+    # A team that exists but isn't in a tournament (#350)
+    response = client.get(f"/tournaments/team-rounds/{league.home_team_id}")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Tournament team not found"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/flights/info/{flight_id}",
+        "/flights/matches/{flight_id}",
+        "/flights/standings/{flight_id}",
+        "/flights/statistics/{flight_id}",
+        "/tournaments/handicaps/{tournament_id}",
+        "/tournaments/team-rounds/{tournament_team_id}",
+    ],
+)
+def test_known_ids_still_return_200(league: League, client: TestClient, url: str):
+    ids = {
+        "flight_id": league.flight_id,
+        "tournament_id": league.tournament_id,
+        "tournament_team_id": league.tournament_team_id,
+    }
+    assert client.get(url.format(**ids)).status_code == status.HTTP_200_OK
