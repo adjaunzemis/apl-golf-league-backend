@@ -22,6 +22,7 @@ from app.models.qualifying_score import (
     QualifyingScoreCreate,
     QualifyingScoreRead,
 )
+from app.models.responses import OkResponse
 from app.models.round import RoundSummary
 from app.models.user import User
 from app.tasks.handicaps import get_handicap_index_data, update_golfer_handicaps
@@ -182,7 +183,7 @@ def read_qualifying_score(
     return qualifying_score_db
 
 
-@router.delete("/qualifying-score/{qualifying_score_id}")
+@router.delete("/qualifying-score/{qualifying_score_id}", response_model=OkResponse)
 def delete_qualifying_score(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -201,7 +202,7 @@ def delete_qualifying_score(
     return {"ok": True}
 
 
-@router.get("/{golfer_id}")
+@router.get("/{golfer_id}", response_model=float | None)
 def get_golfer_handicap_index(
     *, session: Session = Depends(get_sql_db_session), golfer_id: int
 ):

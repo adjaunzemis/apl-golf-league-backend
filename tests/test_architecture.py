@@ -164,3 +164,28 @@ def test_async_dependencies_do_not_use_the_session():
 
 def test_event_loop_checks_find_routes():
     assert len(api_routes()) > 100
+
+
+# --- Response models (#328) ------------------------------------------------------
+# Every endpoint declares what it returns, so the OpenAPI document describes
+# the response and table models don't leak into responses unnoticed.
+
+# These return no body (null)
+WITHOUT_RESPONSE_MODEL = {
+    "POST /payments/dues",
+    "POST /payments/fees",
+}
+
+
+def test_endpoints_declare_response_models():
+    missing = sorted(
+        f"{method} {route.path}"
+        for route in api_routes()
+        for method in route.methods
+        if route.response_model is None
+        and f"{method} {route.path}" not in WITHOUT_RESPONSE_MODEL
+    )
+    assert missing == [], (
+        "These endpoints have no response model; add response_model=... to the "
+        "decorator:\n" + "\n".join(missing)
+    )

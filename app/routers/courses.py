@@ -13,6 +13,7 @@ from app.models.course import (
     CourseRead,
     CourseReadWithTracks,
 )
+from app.models.responses import OkResponse
 from app.models.tee import TeeReadWithHoles
 from app.models.user import User
 
@@ -102,7 +103,7 @@ def update_course(
     return save_course(session=session, course_data=course_data)
 
 
-@router.delete("/{course_id}")
+@router.delete("/{course_id}", response_model=OkResponse)
 def delete_course(
     *,
     session: Session = Depends(get_sql_db_session),

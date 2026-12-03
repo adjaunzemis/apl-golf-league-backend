@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.dependencies import create_sql_db_and_tables
+from app.models.responses import ApiInfo, Heartbeat
 from app.routers import (
     courses,
     flights,
@@ -105,7 +106,7 @@ app.add_middleware(
 )
 
 
-@app.get("/")
+@app.get("/", response_model=ApiInfo)
 def get_info():
     """
     Returns API info.
@@ -113,7 +114,7 @@ def get_info():
     return {"title": app.title, "description": app.description, "version": app.version}
 
 
-@app.get("/heartbeat/", tags=["Heartbeat"])
+@app.get("/heartbeat/", tags=["Heartbeat"], response_model=Heartbeat)
 def get_heartbeat():
     """
     Heartbeat for checking connection to API.

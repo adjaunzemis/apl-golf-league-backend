@@ -24,6 +24,7 @@ from app.models.match import (
     MatchValidationRequest,
     MatchValidationResponse,
 )
+from app.models.responses import OkResponse
 from app.models.round import Round, RoundType, ScoringType
 from app.models.user import User
 from app.utilities import scoring
@@ -165,7 +166,7 @@ def update_match(
     return match_db
 
 
-@router.delete("/{match_id}")
+@router.delete("/{match_id}", response_model=OkResponse)
 def delete_match(
     *,
     session: Session = Depends(get_sql_db_session),

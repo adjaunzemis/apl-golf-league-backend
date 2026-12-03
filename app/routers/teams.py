@@ -136,7 +136,7 @@ def update_team(
     return team_db
 
 
-@router.delete("/{team_id}")
+@router.delete("/{team_id}", response_model=TeamRead)
 def delete_team(
     *,
     session: Session = Depends(get_sql_db_session),
