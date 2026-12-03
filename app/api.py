@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.dependencies import create_sql_db_and_tables
+from app.exception_handlers import register_exception_handlers
 from app.models.responses import ApiInfo, Heartbeat
 from app.routers import (
     courses,
@@ -96,6 +97,8 @@ async def log_request_data(request: Request):
     #     logger.debug(f"Body:")
     #     logger.debug(f"\t{req_body}")
 
+
+register_exception_handlers(app)
 
 app.add_middleware(
     CORSMiddleware,

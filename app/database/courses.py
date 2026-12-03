@@ -1,6 +1,6 @@
 from sqlmodel import Session, select
 
-from app.database.exceptions import NotFoundError
+from app.exceptions import NotFoundError
 from app.models.course import Course, CourseData, HoleData, TeeData, TrackData
 from app.models.hole import Hole
 from app.models.tee import Tee

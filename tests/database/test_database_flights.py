@@ -4,7 +4,7 @@ import pytest
 from sqlmodel import Session
 
 from app.database import flights as db_flights
-from app.database.exceptions import NotFoundError
+from app.exceptions import NotFoundError
 from app.models.division import DivisionCreate
 from app.models.flight import Flight, FlightCreate
 from app.models.flight_team_link import FlightTeamLink

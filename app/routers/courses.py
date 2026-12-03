@@ -5,7 +5,6 @@ from fastapi.exceptions import HTTPException
 from sqlmodel import Session
 
 from app.database import courses as db_courses
-from app.database.exceptions import NotFoundError
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.course import (
     Course,
@@ -165,11 +164,9 @@ def save_course(*, session: Session, course_data: CourseData) -> CourseRead:
     Everything is committed together: if any record is missing, nothing is
     saved.
     """
-    try:
-        course_db = db_courses.upsert_course(session, course_data)
-    except NotFoundError as e:
-        session.rollback()
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e)) from e
+    # Raises NotFoundError (404) if a referenced record is missing; the
+    # request's session is then closed without committing anything
+    course_db = db_courses.upsert_course(session, course_data)
     session.commit()
     session.refresh(course_db)
     return course_db

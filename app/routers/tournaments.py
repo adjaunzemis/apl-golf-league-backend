@@ -10,7 +10,6 @@ from app.database import golfers as db_golfers
 from app.database import rounds as db_rounds
 from app.database import teams as db_teams
 from app.database import tournaments as db_tournaments
-from app.database.exceptions import NotFoundError
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.composite import TournamentData
@@ -356,11 +355,9 @@ def save_tournament(
     *, session: Session, tournament_data: TournamentCreate
 ) -> TournamentRead:
     """Creates or updates a tournament with its divisions, committing once."""
-    try:
-        tournament_db = db_tournaments.upsert_tournament(session, tournament_data)
-    except NotFoundError as e:
-        session.rollback()
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e)) from e
+    # Raises NotFoundError (404) if a referenced record is missing; the
+    # request's session is then closed without committing anything
+    tournament_db = db_tournaments.upsert_tournament(session, tournament_data)
     session.commit()
     session.refresh(tournament_db)
     return tournament_db
