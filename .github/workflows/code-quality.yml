@@ -86,13 +86,14 @@ jobs:
           name: coverage-summary
           path: coverage.json
 
-  # Runs the suite against PostgreSQL, as used in production (#324). The test
+  # Runs the suite against PostgreSQL, as used in production (#324). Keep the
+  # image at the production major version. The test
   # job above uses in-memory SQLite and reports coverage.
   test-postgres:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:15
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
