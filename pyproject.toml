@@ -68,12 +68,27 @@ fail_under = 81
 target-version = "py313"
 
 [tool.ruff.lint]
-# F: pyflakes; I: import sorting; DTZ: timezone-naive datetimes (#323)
-select = ["F", "I", "DTZ"]
+# F: pyflakes; I: import sorting; DTZ: timezone-naive datetimes;
+# B: bugbear, likely bugs and design problems (#323)
+select = ["F", "I", "DTZ", "B"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI parameter declarations are meant to be called in default values
+extend-immutable-calls = [
+    "fastapi.Body",
+    "fastapi.Depends",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Header",
+    "fastapi.Path",
+    "fastapi.Query",
+    "fastapi.Security",
+]
 
 [tool.ruff.lint.per-file-ignores]
 # One-off data scripts, left unchanged on purpose (see #301)
-"app/init_apl_database.py" = ["DTZ", "F541"]
-"app/add_test_entries_to_database.py" = ["DTZ", "F541"]
-"app/validate_database_entries.py" = ["DTZ", "F541"]
-"process_*.py" = ["DTZ"]
+"app/init_apl_database.py" = ["DTZ", "F541", "B"]
+"app/add_test_entries_to_database.py" = ["DTZ", "F541", "B"]
+"app/validate_database_entries.py" = ["DTZ", "F541", "B"]
+"process_*.py" = ["DTZ", "B"]
+"scripts/*.ipynb" = ["B"]

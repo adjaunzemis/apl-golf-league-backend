@@ -106,8 +106,8 @@ def get_current_user(
         username: str = payload.get("sub")
         if username is None:
             raise credentials_exception
-    except jwt.InvalidTokenError:
-        raise credentials_exception
+    except jwt.InvalidTokenError as e:
+        raise credentials_exception from e
     user = get_user(session=session, username=username)
     if user is None:
         raise credentials_exception

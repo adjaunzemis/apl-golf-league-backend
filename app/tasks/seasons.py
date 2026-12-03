@@ -46,7 +46,7 @@ def filter_rounds(
     rounds_db: list[RoundSummary],
     include_tournaments: bool = False,
     include_playoffs: bool = False,
-    playoffs_start_date: datetime = datetime.now(timezone.utc),
+    playoffs_start_date: datetime,
 ):
     """
     Filters rounds to those to be used for statistics.

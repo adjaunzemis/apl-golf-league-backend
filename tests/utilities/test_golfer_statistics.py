@@ -28,7 +28,9 @@ def make_round(round_id: int, golfer_id: int, gross_scores: list[int]) -> RoundR
             adjusted_gross_score=gross,
             net_score=gross,
         )
-        for number, (par, gross) in enumerate(zip(PARS, gross_scores), start=1)
+        for number, (par, gross) in enumerate(
+            zip(PARS, gross_scores, strict=True), start=1
+        )
     ]
     return RoundResults(
         round_id=round_id,
