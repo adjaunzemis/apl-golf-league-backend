@@ -20,7 +20,7 @@ def client(client_admin) -> TestClient:
 @pytest.mark.xfail(
     strict=True,
     reason="TournamentInfo requires the course address and phone, which may "
-    "be empty (issue to be filed)",
+    "be empty #349",
 )
 @pytest.mark.parametrize("part", ["info", "standings"])
 def test_tournament_at_course_without_address(
@@ -33,8 +33,7 @@ def test_tournament_at_course_without_address(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="Unknown ids raise inside the repository and return 500 instead "
-    "of 404 (issue to be filed)",
+    reason="Unknown ids raise inside the repository and return 500 instead of 404 #350",
 )
 @pytest.mark.parametrize(
     "url",
