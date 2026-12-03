@@ -329,8 +329,16 @@ class InitializeScheduleRequest(APLGLBaseModel):
 
 @router.post("/initialize-schedule", response_model=list[list[int | None]])
 def initialize_schedule(
-    request: InitializeScheduleRequest, session: Session = Depends(get_sql_db_session)
+    request: InitializeScheduleRequest,
+    session: Session = Depends(get_sql_db_session),
+    current_user: User = Depends(get_current_active_user),
 ):
+    if not (current_user.edit_flights or current_user.is_admin):
+        raise HTTPException(
+            status_code=HTTPStatus.UNAUTHORIZED,
+            detail="User not authorized to initialize flight schedules",
+        )
+
     if request.bye_weeks_by_team is None:
         bye_week_requests = None
     else:
