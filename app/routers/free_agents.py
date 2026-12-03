@@ -12,7 +12,7 @@ router = APIRouter(prefix="/free-agents", tags=["Free Agents"])
 
 
 @router.get("/flight/", response_model=list[FlightFreeAgent])
-async def get_flight_free_agents(
+def get_flight_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int | None = Query(None, description="Flight identifier"),
@@ -21,7 +21,7 @@ async def get_flight_free_agents(
 
 
 @router.post("/flight/", response_model=FlightFreeAgent)
-async def create_flight_free_agent(
+def create_flight_free_agent(
     *,
     session: Session = Depends(get_sql_db_session),
     new_free_agent: FlightFreeAgentCreate = Body(
@@ -42,7 +42,7 @@ async def create_flight_free_agent(
 
 
 @router.delete("/flight/")
-async def delete_flight_free_agent(
+def delete_flight_free_agent(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -67,7 +67,7 @@ async def delete_flight_free_agent(
 
 
 @router.get("/tournament/", response_model=list[TournamentFreeAgent])
-async def get_tournament_free_agents(
+def get_tournament_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),
     tournament_id: int | None = Query(None, description="Tournament identifier"),
@@ -78,7 +78,7 @@ async def get_tournament_free_agents(
 
 
 @router.post("/tournament/", response_model=TournamentFreeAgent)
-async def create_tournament_free_agent(
+def create_tournament_free_agent(
     *,
     session: Session = Depends(get_sql_db_session),
     new_free_agent: TournamentFreeAgentCreate = Body(
@@ -99,7 +99,7 @@ async def create_tournament_free_agent(
 
 
 @router.delete("/tournament/")
-async def delete_tournament_free_agent(
+def delete_tournament_free_agent(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),

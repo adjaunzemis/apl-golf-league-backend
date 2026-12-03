@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 from fastapi_mail import FastMail, MessageSchema, MessageType
@@ -109,7 +110,7 @@ def get_handicap_index_data(
     return data
 
 
-async def update_golfer_handicaps(
+def update_golfer_handicaps(
     *,
     session: Session,
     prior_end_date: datetime,
@@ -260,8 +261,12 @@ async def update_golfer_handicaps(
             subtype=MessageType.html,
         )
         fm = FastMail(get_email_config())
-        await fm.send_message(
-            message=message, template_name="handicap_update_report.html"
+        # This task runs in a worker thread (FastAPI runs sync background
+        # tasks in a thread pool), which has no event loop of its own
+        asyncio.run(
+            fm.send_message(
+                message=message, template_name="handicap_update_report.html"
+            )
         )
 
     return updates_info

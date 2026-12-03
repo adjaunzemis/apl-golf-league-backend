@@ -22,7 +22,7 @@ router = APIRouter(prefix="/flights", tags=["Flights"])
 
 
 @router.get("/", response_model=list[FlightInfo])
-async def read_flights(
+def read_flights(
     *,
     session: Session = Depends(get_sql_db_session),
     year: int = Query(default=None, ge=2000),
@@ -36,9 +36,7 @@ async def read_flights(
 
 
 @router.get("/{flight_id}", response_model=FlightData)
-async def read_flight(
-    *, session: Session = Depends(get_sql_db_session), flight_id: int
-):
+def read_flight(*, session: Session = Depends(get_sql_db_session), flight_id: int):
     # Query database for selected flight, error if not found
     flight_data = db_flights.get_flights(session=session, flight_ids=(flight_id,))
     if (not flight_data) or (len(flight_data) == 0):
@@ -73,7 +71,7 @@ async def read_flight(
 
 
 @router.post("/", response_model=FlightRead)
-async def create_flight(
+def create_flight(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -91,7 +89,7 @@ async def create_flight(
 
 
 @router.put("/{flight_id}", response_model=FlightRead)
-async def update_flight(
+def update_flight(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -114,7 +112,7 @@ async def update_flight(
 
 
 @router.delete("/{flight_id}")
-async def delete_flight(
+def delete_flight(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -146,7 +144,7 @@ def save_flight(*, session: Session, flight_data: FlightCreate) -> FlightRead:
 
 
 @router.get("/info/{flight_id}")
-async def get_info(
+def get_info(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -155,7 +153,7 @@ async def get_info(
 
 
 @router.get("/divisions/{flight_id}")
-async def get_divisions(
+def get_divisions(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -164,7 +162,7 @@ async def get_divisions(
 
 
 @router.get("/teams/{flight_id}")
-async def get_teams(
+def get_teams(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -173,7 +171,7 @@ async def get_teams(
 
 
 @router.get("/substitutes/{flight_id}")
-async def get_substitutes(
+def get_substitutes(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -182,7 +180,7 @@ async def get_substitutes(
 
 
 @router.get("/free-agents/{flight_id}")
-async def get_free_agents(
+def get_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -191,7 +189,7 @@ async def get_free_agents(
 
 
 @router.get("/matches/{flight_id}")
-async def get_matches(
+def get_matches(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -200,7 +198,7 @@ async def get_matches(
 
 
 @router.get("/standings/{flight_id}")
-async def get_standings(
+def get_standings(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -209,7 +207,7 @@ async def get_standings(
 
 
 @router.get("/statistics/{flight_id}")
-async def get_statistics(
+def get_statistics(
     *,
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
@@ -223,7 +221,7 @@ class MoveTeamRequest(APLGLBaseModel):
 
 
 @router.patch("/move-team")
-async def move_team(
+def move_team(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -318,7 +316,7 @@ class InitializeScheduleRequest(APLGLBaseModel):
 
 
 @router.post("/initialize-schedule")
-async def initialize_schedule(
+def initialize_schedule(
     request: InitializeScheduleRequest, session: Session = Depends(get_sql_db_session)
 ):
     if request.bye_weeks_by_team is None:
@@ -334,7 +332,7 @@ async def initialize_schedule(
     )
 
     try:
-        matchup_matrix = await initialize_matches_for_flight(
+        matchup_matrix = initialize_matches_for_flight(
             session=session,
             flight_id=request.flight_id,
             bye_weeks_by_team=bye_week_requests,

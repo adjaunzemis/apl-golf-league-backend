@@ -106,7 +106,7 @@ app.add_middleware(
 
 
 @app.get("/")
-async def get_info():
+def get_info():
     """
     Returns API info.
     """
@@ -114,7 +114,7 @@ async def get_info():
 
 
 @app.get("/heartbeat/", tags=["Heartbeat"])
-async def get_heartbeat():
+def get_heartbeat():
     """
     Heartbeat for checking connection to API.
     """

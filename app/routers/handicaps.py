@@ -38,7 +38,7 @@ class QualifyingScoreInfo(QualifyingScoreRead):
 
 
 @router.get("/scoring-record/id={golfer_id}", response_model=List[RoundSummary])
-async def get_scoring_record(
+def get_scoring_record(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int,
@@ -65,7 +65,7 @@ async def get_scoring_record(
 
 
 @router.get("/handicap-index/id={golfer_id}", response_model=HandicapIndexData)
-async def get_handicap_index(
+def get_handicap_index(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int,
@@ -94,7 +94,7 @@ async def get_handicap_index(
 
 
 @router.get("/", response_model=List[QualifyingScoreInfo])
-async def read_qualifying_scores(
+def read_qualifying_scores(
     *, session: Session = Depends(get_sql_db_session), year: int
 ):
     qualifying_score_data = db_handicap.get_qualifying_scores_with_golfers(
@@ -125,7 +125,7 @@ async def read_qualifying_scores(
 
 
 @router.post("/qualifying-score/", response_model=QualifyingScoreRead)
-async def create_qualifying_score(
+def create_qualifying_score(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -172,7 +172,7 @@ async def create_qualifying_score(
 @router.get(
     "/qualifying-score/{qualifying_score_id}", response_model=QualifyingScoreRead
 )
-async def read_qualifying_score(
+def read_qualifying_score(
     *, session: Session = Depends(get_sql_db_session), qualifying_score_id: int
 ):
     qualifying_score_db = db_handicap.get_qualifying_score(session, qualifying_score_id)
@@ -184,7 +184,7 @@ async def read_qualifying_score(
 
 
 @router.delete("/qualifying-score/{qualifying_score_id}")
-async def delete_qualifying_score(
+def delete_qualifying_score(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -203,7 +203,7 @@ async def delete_qualifying_score(
 
 
 @router.get("/{golfer_id}")
-async def get_golfer_handicap_index(
+def get_golfer_handicap_index(
     *, session: Session = Depends(get_sql_db_session), golfer_id: int
 ):
     handicap_history = db_handicap.get_handicap_history_for_golfer(
@@ -217,7 +217,7 @@ async def get_golfer_handicap_index(
 
 
 @router.get("/scoring-record-rounds/{golfer_id}")
-async def get_golfer_scoring_record_rounds(
+def get_golfer_scoring_record_rounds(
     *,
     session: Session = Depends(get_sql_db_session),
     golfer_id: int = Path(..., description="Golfer identifier"),
@@ -237,7 +237,7 @@ class UpdateHandicapsRequest(APLGLBaseModel):
 
 
 @router.post("/update-handicaps")
-async def update_handicaps(
+def update_handicaps(
     request: UpdateHandicapsRequest,
     background_tasks: BackgroundTasks,
     session: Session = Depends(get_sql_db_session),

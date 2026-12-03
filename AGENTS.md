@@ -103,6 +103,7 @@ Defines architecture, conventions, and expectations for backend development.
 ## ⚙️ Async & Performance
 
 - Avoid blocking the event loop: the database session is synchronous, so use `async def` only for endpoints that `await`; use plain `def` otherwise (FastAPI runs those in a thread pool). See #325.
+  - The same goes for dependencies and background tasks that use the session: plain `def`. `tests/test_architecture.py` fails on an `async def` endpoint that never awaits, or an `async def` dependency that takes the session
 - Use dependency injection for DB sessions
 
 ---

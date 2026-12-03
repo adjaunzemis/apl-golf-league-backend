@@ -44,7 +44,7 @@ class TeamSignupData(APLGLBaseModel):
 
 
 @router.get("/", response_model=List[TeamRead])
-async def read_teams(
+def read_teams(
     *,
     session: Session = Depends(get_sql_db_session),
     offset: int = Query(default=0, ge=0),
@@ -54,7 +54,7 @@ async def read_teams(
 
 
 @router.get("/{team_id}", response_model=FlightTeamWithMatchData)
-async def read_team(*, session: Session = Depends(get_sql_db_session), team_id: int):
+def read_team(*, session: Session = Depends(get_sql_db_session), team_id: int):
     team_db = db_teams.get_by_id(session, team_id)
     if team_db is None:
         raise HTTPException(
@@ -89,7 +89,7 @@ async def read_team(*, session: Session = Depends(get_sql_db_session), team_id: 
 
 
 @router.post("/", response_model=TeamRead)
-async def create_team(
+def create_team(
     *, session: Session = Depends(get_sql_db_session), team_data: TeamSignupData
 ):
     # Validate sign-ups
@@ -113,7 +113,7 @@ async def create_team(
 
 
 @router.put("/{team_id}", response_model=TeamRead)
-async def update_team(
+def update_team(
     *,
     session: Session = Depends(get_sql_db_session),
     team_id: int,
@@ -137,7 +137,7 @@ async def update_team(
 
 
 @router.delete("/{team_id}")
-async def delete_team(
+def delete_team(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),

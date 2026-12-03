@@ -14,7 +14,7 @@ router = APIRouter(prefix="/seasons", tags=["Seasons"])
 
 
 @router.get("/", response_model=List[Season])
-async def get_seasons(
+def get_seasons(
     *,
     session: Session = Depends(get_sql_db_session),
 ):
@@ -22,7 +22,7 @@ async def get_seasons(
 
 
 @router.get("/{year}", response_model=Season)
-async def get_season_by_year(
+def get_season_by_year(
     *,
     session: Session = Depends(get_sql_db_session),
     year: int = Path(..., description="Season year"),
@@ -36,7 +36,7 @@ async def get_season_by_year(
 
 
 @router.post("/", response_model=Season)
-async def create_season(
+def create_season(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -59,7 +59,7 @@ async def create_season(
 
 
 @router.get("/active/", response_model=Season)
-async def get_active_season(*, session: Session = Depends(get_sql_db_session)):
+def get_active_season(*, session: Session = Depends(get_sql_db_session)):
     season_db = db_seasons.get_active_season(session)
     if season_db is None:
         raise HTTPException(
@@ -70,7 +70,7 @@ async def get_active_season(*, session: Session = Depends(get_sql_db_session)):
 
 
 @router.patch("/active/{year}", response_model=Season)
-async def set_active_season(
+def set_active_season(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -92,7 +92,7 @@ async def set_active_season(
 
 
 @router.delete("/{year}")
-async def delete_season(
+def delete_season(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -114,7 +114,7 @@ async def delete_season(
 
 
 @router.get("/{year}/statistics")
-async def get_season_statistics(
+def get_season_statistics(
     *,
     session: Session = Depends(get_sql_db_session),
     year: int,

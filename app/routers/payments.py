@@ -94,14 +94,14 @@ class TournamentEntryFeePaypalTransaction(APLGLBaseModel):
 
 
 @router.get("/dues/amounts", response_model=List[LeagueDuesRead])
-async def read_league_dues_amounts_for_year(
+def read_league_dues_amounts_for_year(
     *, session: Session = Depends(get_sql_db_session), year: int
 ):
     return db_payments.get_league_dues(session, year)
 
 
 @router.get("/dues/info", response_model=List[LeagueDuesPaymentInfo])
-async def read_league_dues_payment_info_for_year(
+def read_league_dues_payment_info_for_year(
     *, session: Session = Depends(get_sql_db_session), year: int
 ):
     payment_query_data = db_payments.get_league_dues_payments_with_golfers(
@@ -123,7 +123,7 @@ async def read_league_dues_payment_info_for_year(
 
 
 @router.get("/dues/data", response_model=List[LeagueDuesPaymentData])
-async def read_league_dues_payment_data_for_year(
+def read_league_dues_payment_data_for_year(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -157,7 +157,7 @@ async def read_league_dues_payment_data_for_year(
 
 
 @router.post("/dues")
-async def post_league_dues_paypal_transaction(
+def post_league_dues_paypal_transaction(
     *,
     session: Session = Depends(get_sql_db_session),
     transaction: LeagueDuesPaypalTransaction = Body(...),
@@ -212,7 +212,7 @@ async def post_league_dues_paypal_transaction(
 
 
 @router.patch("/dues/{payment_id}", response_model=LeagueDuesPaymentRead)
-async def update_league_dues_payment(
+def update_league_dues_payment(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -235,7 +235,7 @@ async def update_league_dues_payment(
 @router.get(
     "/fees/info/{tournament_id}", response_model=List[TournamentEntryFeePaymentInfo]
 )
-async def read_tournament_entry_fees_payment_info(
+def read_tournament_entry_fees_payment_info(
     *, session: Session = Depends(get_sql_db_session), tournament_id: int
 ):
     payment_query_data = db_payments.get_tournament_entry_fee_payments_with_golfers(
@@ -260,7 +260,7 @@ async def read_tournament_entry_fees_payment_info(
 @router.get(
     "/fees/data/{tournament_id}", response_model=List[TournamentEntryFeePaymentData]
 )
-async def read_tournament_entry_fee_payment_data(
+def read_tournament_entry_fee_payment_data(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
@@ -295,7 +295,7 @@ async def read_tournament_entry_fee_payment_data(
 
 
 @router.post("/fees")
-async def post_tournament_entry_fee_paypal_transaction(
+def post_tournament_entry_fee_paypal_transaction(
     *,
     session: Session = Depends(get_sql_db_session),
     transaction: TournamentEntryFeePaypalTransaction = Body(...),
@@ -362,7 +362,7 @@ async def post_tournament_entry_fee_paypal_transaction(
 
 
 @router.patch("/fees/{payment_id}", response_model=TournamentEntryFeePaymentRead)
-async def update_tournament_entry_fee_payment(
+def update_tournament_entry_fee_payment(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
