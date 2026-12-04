@@ -22,6 +22,7 @@ from app.models.tournament import (
     TournamentInput,
     TournamentTeamHandicapData,
 )
+from app.services import rounds as rounds_service
 from app.tasks.handicaps import get_handicap_index_data
 from app.utilities.apl_handicap_system import APLHandicapSystem
 
@@ -165,23 +166,22 @@ def post_rounds(
             hole_db = db_courses.get_hole(session, hole_result_input.hole_id)
             if not hole_db:
                 raise NotFoundError(f"Hole (id={hole_result_input.hole_id}) not found")
-            handicap_strokes = ahs.compute_hole_handicap_strokes(
-                hole_db.stroke_index, round_input.golfer_playing_handicap
+            score = rounds_service.score_hole(
+                ahs,
+                par=hole_db.par,
+                stroke_index=hole_db.stroke_index,
+                gross_score=hole_result_input.gross_score,
+                playing_handicap=round_input.golfer_playing_handicap,
             )
             db_rounds.add_hole_result(
                 session,
                 HoleResult(
                     round_id=round_db.id,
                     hole_id=hole_result_input.hole_id,
-                    handicap_strokes=handicap_strokes,
                     gross_score=hole_result_input.gross_score,
-                    adjusted_gross_score=ahs.compute_hole_adjusted_gross_score(
-                        par=hole_db.par,
-                        stroke_index=hole_db.stroke_index,
-                        score=hole_result_input.gross_score,
-                        course_handicap=round_input.golfer_playing_handicap,
-                    ),
-                    net_score=(hole_result_input.gross_score - handicap_strokes),
+                    handicap_strokes=score.handicap_strokes,
+                    adjusted_gross_score=score.adjusted_gross_score,
+                    net_score=score.net_score,
                 ),
             )
 
