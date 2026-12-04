@@ -1,4 +1,3 @@
-import re
 from datetime import datetime
 from http import HTTPStatus
 
@@ -17,6 +16,7 @@ from app.models.golfer import (
 )
 from app.models.responses import OkResponse
 from app.models.user import User
+from app.services import golfers as golfers_service
 from app.utilities.dates import default_handicap_window
 
 router = APIRouter(prefix="/golfers", tags=["Golfers"])
@@ -49,67 +49,11 @@ def read_all_golfers(*, session: Session = Depends(get_sql_db_session)):
     return db_golfers.get_all(session=session)
 
 
-def validate_golfer_name(
-    session: Session, name: str, exclude_golfer_id: int | None = None
-) -> str:
-    if len(name) < 3:
-        raise HTTPException(
-            status_code=HTTPStatus.BAD_REQUEST,
-            detail="Invalid golfer name, too short (min: 3 characters)",
-        )
-
-    if len(name) > 25:
-        raise HTTPException(
-            status_code=HTTPStatus.BAD_REQUEST,
-            detail="Invalid golfer name, too long (max: 25 characters)",
-        )
-
-    if not bool(re.fullmatch(r"[a-zA-Z0-9\s\-\']+", name)):
-        raise HTTPException(
-            status_code=HTTPStatus.BAD_REQUEST,
-            detail="Invalid characters in golfer name",
-        )
-
-    formatted_name = name.title()
-    name_check = db_golfers.check_golfer_name_uniqueness(
-        session=session,
-        name=formatted_name,
-        hard_block_threshold=0.9,
-        exclude_golfer_id=exclude_golfer_id,
-    )
-    if not name_check.is_unique:
-        raise HTTPException(
-            status_code=HTTPStatus.CONFLICT,
-            detail=f"Invalid golfer registration, golfer with name '{formatted_name}' already exists",
-        )
-
-    return formatted_name
-
-
 @router.post("/", response_model=GolferRead)
 def create_golfer(
     *, session: Session = Depends(get_sql_db_session), golfer: GolferCreate
 ):
-    # Validate entries
-    golfer.name = validate_golfer_name(session=session, name=golfer.name)
-
-    if golfer.affiliation is None:
-        raise HTTPException(
-            status_code=HTTPStatus.BAD_REQUEST,
-            detail="Invalid golfer registration, affiliation is required",
-        )
-
-    if golfer.email is None:
-        raise HTTPException(
-            status_code=HTTPStatus.BAD_REQUEST,
-            detail="Invalid golfer registration, email is required",
-        )
-
-    # Add to database
-    golfer_db = db_golfers.create_golfer(session=session, golfer=golfer)
-    session.commit()
-    session.refresh(golfer_db)
-    return golfer_db
+    return golfers_service.create_golfer(session=session, golfer=golfer)
 
 
 @router.get("/{golfer_id}", response_model=GolferData)
@@ -156,21 +100,9 @@ def update_golfer(
             detail="User not authorized to update golfers",
         )
 
-    golfer_db = db_golfers.get_by_id(session, golfer_id)
-    if not golfer_db:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Golfer not found")
-
-    if golfer.name is not None:
-        golfer.name = validate_golfer_name(
-            session=session, name=golfer.name, exclude_golfer_id=golfer_id
-        )
-
-    golfer_db = db_golfers.update_golfer(
+    return golfers_service.update_golfer(
         session=session, golfer_id=golfer_id, golfer_update=golfer
     )
-    session.commit()
-    session.refresh(golfer_db)
-    return golfer_db
 
 
 @router.delete("/{golfer_id}", response_model=OkResponse)
@@ -186,10 +118,7 @@ def delete_golfer(
             detail="User not authorized to delete golfers",
         )
 
-    golfer_db = db_golfers.delete_golfer(session=session, golfer_id=golfer_id)
-    if not golfer_db:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Golfer not found")
-    session.commit()
+    golfers_service.delete_golfer(session=session, golfer_id=golfer_id)
     return {"ok": True}
 
 

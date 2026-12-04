@@ -1,0 +1,186 @@
+"""Golfer registration rules: name validation and duplicate detection."""
+
+import re
+from dataclasses import dataclass
+
+from rapidfuzz import fuzz
+from sqlmodel import Session
+
+from app.database import golfers as db_golfers
+from app.exceptions import ConflictError, NotFoundError, ValidationError
+from app.models.golfer import Golfer, GolferCreate, GolferUpdate
+
+NAME_MIN_LENGTH = 3
+NAME_MAX_LENGTH = 25
+NAME_PATTERN = re.compile(r"[a-zA-Z0-9\s\-\']+")
+
+# A new or renamed golfer is rejected when another golfer's name is at least
+# this similar (0-1, see score_name).
+NAME_CONFLICT_THRESHOLD = 0.9
+
+
+@dataclass
+class NameMatch:
+    id: int
+    name: str
+    score: float
+
+
+@dataclass
+class NameCheckResult:
+    is_unique: bool
+    exact_matches: list[NameMatch]
+    possible_matches: list[NameMatch]
+
+
+def normalize_name(name: str) -> str:
+    """Trim, collapse whitespace, lowercase."""
+    return re.sub(r"\s+", " ", name.strip()).lower()
+
+
+def score_name(a: str, b: str) -> float:
+    """
+    Returns similarity score in [0, 1].
+    token_sort_ratio handles word order differences well.
+    """
+    return fuzz.token_sort_ratio(a, b) / 100.0
+
+
+def find_exact_matches(normalized_name: str, candidates: list[Golfer]) -> list[Golfer]:
+    """Candidates whose normalized name equals `normalized_name`."""
+    return [g for g in candidates if normalize_name(g.name) == normalized_name]
+
+
+def find_fuzzy_matches(
+    input_name: str, candidates: list[Golfer], threshold: float = 0.7, limit: int = 5
+) -> list[NameMatch]:
+    """Candidates at least `threshold` similar to `input_name`, best first."""
+    norm_input = normalize_name(input_name)
+
+    results: list[NameMatch] = []
+
+    for g in candidates:
+        norm_candidate = normalize_name(g.name)
+        score = score_name(norm_input, norm_candidate)
+
+        if score >= threshold:
+            results.append(NameMatch(id=g.id, name=g.name, score=score))
+
+    return sorted(results, key=lambda x: x.score, reverse=True)[:limit]
+
+
+def check_golfer_name_uniqueness(
+    session: Session,
+    name: str,
+    fuzzy_threshold: float = 0.7,
+    hard_block_threshold: float = 0.85,
+    exclude_golfer_id: int | None = None,
+) -> NameCheckResult:
+    """
+    Checks whether a golfer name is unique.
+
+    Behavior:
+    - Exact normalized match → NOT unique (hard fail)
+    - High fuzzy match (>= hard_block_threshold) → NOT unique
+    - Medium fuzzy match → allowed but flagged
+    """
+    candidates = [g for g in db_golfers.get_all(session) if g.id != exclude_golfer_id]
+
+    # 1. Exact match check
+    exact = find_exact_matches(normalize_name(name), candidates)
+    if exact:
+        return NameCheckResult(
+            is_unique=False,
+            exact_matches=[NameMatch(id=g.id, name=g.name, score=1.0) for g in exact],
+            possible_matches=[],
+        )
+
+    # 2. Fuzzy match check
+    fuzzy_matches = find_fuzzy_matches(name, candidates, threshold=fuzzy_threshold)
+
+    # 3. Decision logic
+    is_unique = not (fuzzy_matches and fuzzy_matches[0].score >= hard_block_threshold)
+    return NameCheckResult(
+        is_unique=is_unique, exact_matches=[], possible_matches=fuzzy_matches
+    )
+
+
+def validate_golfer_name(
+    session: Session, name: str, exclude_golfer_id: int | None = None
+) -> str:
+    """Returns the name in title case.
+
+    Raises ValidationError for a malformed name and ConflictError when another
+    golfer (other than `exclude_golfer_id`) has the same or a very similar name.
+    """
+    if len(name) < NAME_MIN_LENGTH:
+        raise ValidationError(
+            f"Invalid golfer name, too short (min: {NAME_MIN_LENGTH} characters)"
+        )
+    if len(name) > NAME_MAX_LENGTH:
+        raise ValidationError(
+            f"Invalid golfer name, too long (max: {NAME_MAX_LENGTH} characters)"
+        )
+    if not NAME_PATTERN.fullmatch(name):
+        raise ValidationError("Invalid characters in golfer name")
+
+    formatted_name = name.title()
+    name_check = check_golfer_name_uniqueness(
+        session=session,
+        name=formatted_name,
+        hard_block_threshold=NAME_CONFLICT_THRESHOLD,
+        exclude_golfer_id=exclude_golfer_id,
+    )
+    if not name_check.is_unique:
+        raise ConflictError(
+            "Invalid golfer registration, golfer with name "
+            f"'{formatted_name}' already exists"
+        )
+    return formatted_name
+
+
+def create_golfer(session: Session, golfer: GolferCreate) -> Golfer:
+    """Validates and saves a new golfer."""
+    name = validate_golfer_name(session=session, name=golfer.name)
+    if golfer.affiliation is None:
+        raise ValidationError("Invalid golfer registration, affiliation is required")
+    if golfer.email is None:
+        raise ValidationError("Invalid golfer registration, email is required")
+
+    golfer_db = db_golfers.create_golfer(
+        session=session, golfer=golfer.model_copy(update={"name": name})
+    )
+    session.commit()
+    session.refresh(golfer_db)
+    return golfer_db
+
+
+def update_golfer(
+    session: Session, golfer_id: int, golfer_update: GolferUpdate
+) -> Golfer:
+    """Validates and saves changes to a golfer.
+
+    Raises NotFoundError if the golfer doesn't exist.
+    """
+    if db_golfers.get_by_id(session, golfer_id) is None:
+        raise NotFoundError("Golfer not found")
+
+    if golfer_update.name is not None:
+        name = validate_golfer_name(
+            session=session, name=golfer_update.name, exclude_golfer_id=golfer_id
+        )
+        golfer_update = golfer_update.model_copy(update={"name": name})
+
+    golfer_db = db_golfers.update_golfer(
+        session=session, golfer_id=golfer_id, golfer_update=golfer_update
+    )
+    session.commit()
+    session.refresh(golfer_db)
+    return golfer_db
+
+
+def delete_golfer(session: Session, golfer_id: int) -> None:
+    """Raises NotFoundError if the golfer doesn't exist."""
+    if db_golfers.delete_golfer(session=session, golfer_id=golfer_id) is None:
+        raise NotFoundError("Golfer not found")
+    session.commit()
