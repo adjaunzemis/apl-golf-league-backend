@@ -81,17 +81,17 @@ class TournamentInfo(APLGLBaseModel):
     id: int
     year: int
     name: str
-    date: str = None
-    course: str = None
-    address: str = None
-    phone: str = None
-    logo_url: str = None
+    date: str | None = None
+    course: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    logo_url: str | None = None
     secretary: str
-    secretary_email: str = None
-    signup_start_date: str = None
-    signup_stop_date: str = None
-    members_entry_fee: float = None
-    non_members_entry_fee: float = None
+    secretary_email: str | None = None
+    signup_start_date: str | None = None
+    signup_stop_date: str | None = None
+    members_entry_fee: float | None = None
+    non_members_entry_fee: float | None = None
     shotgun: bool = False
     strokeplay: bool = False
     bestball: int = 0
