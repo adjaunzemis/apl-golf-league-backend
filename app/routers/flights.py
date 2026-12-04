@@ -33,6 +33,12 @@ from app.tasks.matches import initialize_matches_for_flight
 router = APIRouter(prefix="/flights", tags=["Flights"])
 
 
+def ensure_flight_exists(session: Session, flight_id: int) -> None:
+    """Raises 404 when the flight doesn't exist."""
+    if db_flights.get_by_id(session, flight_id) is None:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Flight not found")
+
+
 @router.get("/", response_model=list[FlightInfo])
 def read_flights(
     *,
@@ -161,6 +167,7 @@ def get_info(
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
 ):
+    ensure_flight_exists(session, flight_id)
     return db_flights.get_info(session=session, flight_id=flight_id)
 
 
@@ -206,6 +213,7 @@ def get_matches(
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
 ):
+    ensure_flight_exists(session, flight_id)
     return db_flights.get_match_summaries(session=session, flight_id=flight_id)
 
 
@@ -215,6 +223,7 @@ def get_standings(
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
 ):
+    ensure_flight_exists(session, flight_id)
     return db_flights.get_standings(session=session, flight_id=flight_id)
 
 
@@ -224,6 +233,7 @@ def get_statistics(
     session: Session = Depends(get_sql_db_session),
     flight_id: int = Path(..., description="Flight identifier"),
 ):
+    ensure_flight_exists(session, flight_id)
     return db_flights.get_statistics(session=session, flight_id=flight_id)
 
 
