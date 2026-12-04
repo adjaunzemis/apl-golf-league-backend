@@ -1,7 +1,7 @@
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.models.course import Course
 from app.models.hole import Hole
@@ -577,3 +577,71 @@ def test_update_course_saves_nothing_when_nested_record_missing(
     session.rollback()
     session.expire_all()
     assert session.get(Course, nested_course.id).address is None
+
+
+# --- Pinned before moving course logic into a service (#302) ---------------------
+
+
+@pytest.mark.parametrize(
+    "method, url, detail",
+    [
+        ("delete", "/courses/99999", "Course not found"),
+        ("get", "/courses/99999", "Course not found"),
+        ("get", "/courses/tees/99999", "Tee not found"),
+    ],
+)
+def test_not_found_details(
+    client_admin: TestClient, method: str, url: str, detail: str
+):
+    response = client_admin.request(method, url)
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": detail}
+
+
+def test_delete_course_commits(nested_course: Course, session: Session, client_admin):
+    response = client_admin.delete(f"/courses/{nested_course.id}")
+    assert response.json() == {"ok": True}
+
+    session.rollback()
+    session.expire_all()
+    assert session.get(Course, nested_course.id) is None
+
+
+def test_update_course_unknown_id_checked_before_duplicate(
+    nested_course: Course, client_admin: TestClient
+):
+    # The payload duplicates nested_course, but the target id doesn't exist
+    response = client_admin.put("/courses/99999", json=course_payload())
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": "Course not found"}
+
+
+def test_update_course_duplicate_of_other_course(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    other = Course(name="Other Course", year=2024)
+    session.add(other)
+    session.commit()
+
+    response = client_admin.put(
+        f"/courses/{other.id}", json=course_payload(id=other.id, tracks=[])
+    )
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.json() == {"detail": "Course 'Nested Course (2024)' already exists"}
+
+    session.expire_all()
+    assert session.get(Course, other.id).name == "Other Course"
+
+
+def test_create_course_duplicate_saves_nothing(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    client_admin.post("/courses/", json=course_payload(address="Duplicate"))
+    session.expire_all()
+    assert [c.address for c in session.exec(select(Course)).all()] == [None]
+
+
+def test_read_tee_sorts_holes(nested_course: Course, client_admin: TestClient):
+    tee_id = nested_course.tracks[0].tees[0].id
+    response = client_admin.get(f"/courses/tees/{tee_id}")
+    assert [h["number"] for h in response.json()["holes"]] == [1, 2]
