@@ -1,6 +1,7 @@
 """Behavior of get_handicap_index_data, reconciled in #301 (PR 4).
 
-The tasks/handicaps.py version is the single implementation. Its behavior:
+The app/services/handicaps.py version (formerly app/tasks/handicaps.py) is
+the single implementation. Its behavior:
 - the active record covers [min_date, max_date]
 - the pending record starts the day after max_date
 - when there are pending rounds, they are topped up with the most recent
@@ -17,7 +18,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.models.handicap import HandicapIndexData
-from app.tasks.handicaps import get_handicap_index_data
+from app.services.handicaps import get_handicap_index_data
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from tests.scoring_records import ScoringRecord, days_ago, today
 

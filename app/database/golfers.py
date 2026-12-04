@@ -1,8 +1,6 @@
-from datetime import datetime
-
 from sqlmodel import Session, select
 
-from app.models.composite import GolferData, GolferTeamData
+from app.models.composite import GolferTeamData
 from app.models.division import Division
 from app.models.flight import Flight
 from app.models.flight_division_link import FlightDivisionLink
@@ -222,37 +220,9 @@ def get_golfer_year_joined(session: Session, golfer_id: int) -> int | None:
     return oldest_round_date.year
 
 
-def get_golfers(
-    session: Session,
-    golfer_ids: list[int],
-    min_date: datetime,
-    max_date: datetime,
-    include_scoring_record: bool = False,
-    use_legacy_handicapping: bool = False,
-) -> list[GolferData]:
-    """Retrieves golfer data for the given golfers."""
-    golfer_query_data = session.exec(select(Golfer).where(Golfer.id.in_(golfer_ids)))
-    golfer_data = [
-        GolferData(
-            golfer_id=golfer.id,
-            name=golfer.name,
-            email=golfer.email,
-            phone=golfer.phone,
-            affiliation=golfer.affiliation,
-            member_since=get_golfer_year_joined(session=session, golfer_id=golfer.id),
-            handicap_index_data=_get_handicap_index_data(
-                session=session,
-                golfer_id=golfer.id,
-                min_date=min_date,
-                max_date=max_date,
-                limit=10,
-                include_rounds=include_scoring_record,
-                use_legacy_handicapping=use_legacy_handicapping,
-            ),
-        )
-        for golfer in golfer_query_data
-    ]
-    return golfer_data
+def get_by_ids(session: Session, golfer_ids: list[int]) -> list[Golfer]:
+    """The golfers with the given ids (in database order)."""
+    return list(session.exec(select(Golfer).where(Golfer.id.in_(golfer_ids))).all())
 
 
 def get_golfer_team_data(
@@ -368,11 +338,3 @@ def get_golfer_team_data(
         ]
     )
     return golfer_team_data
-
-
-def _get_handicap_index_data(**kwargs):
-    # Imported here to avoid an import cycle (app.tasks.handicaps uses this
-    # module). A repository shouldn't depend on a task; see #302.
-    from app.tasks.handicaps import get_handicap_index_data
-
-    return get_handicap_index_data(**kwargs)

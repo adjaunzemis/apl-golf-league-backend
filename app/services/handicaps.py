@@ -1,3 +1,5 @@
+"""Handicap rules: handicap indexes, weekly updates, and qualifying scores."""
+
 import asyncio
 from datetime import datetime, timedelta, timezone
 
@@ -9,13 +11,16 @@ from app.database import golfers as db_golfers
 from app.database import handicaps as db_handicaps
 from app.database import officers as db_officers
 from app.database import rounds as db_rounds
-from app.dependencies import get_email_config
+from app.exceptions import NotFoundError
 from app.models.golfer import GolferUpdate
 from app.models.handicap import HandicapIndexData
 from app.models.hole_result import HoleResultUpdate
+from app.models.qualifying_score import QualifyingScore, QualifyingScoreCreate
 from app.models.round import RoundUpdate
+from app.services import rounds as rounds_service
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
+from app.utilities.email import get_email_config
 
 
 def get_handicap_index_data(
@@ -157,7 +162,7 @@ def update_golfer_handicaps(
     if golfer_id is not None:
         golfer_db = db_golfers.get_by_id(session, golfer_id)
         if golfer_db is None:
-            raise ValueError(
+            raise NotFoundError(
                 f"Unable to find golfer with id= {golfer_id} for handicap update"
             )
         golfers_db = [golfer_db]
@@ -304,17 +309,16 @@ def recalculate_hole_results(
         error_found_in_round = False
         for hole_result_db in hole_results_db:
             hole_db = hole_result_db.hole
-            handicap_strokes = ahs.compute_hole_handicap_strokes(
-                stroke_index=hole_db.stroke_index,
-                course_handicap=round_golfer_link_db.playing_handicap,
-            )
-            adj_gross_score = ahs.compute_hole_adjusted_gross_score(
+            score = rounds_service.score_hole(
+                ahs,
                 par=hole_db.par,
                 stroke_index=hole_db.stroke_index,
-                score=hole_result_db.gross_score,
-                course_handicap=round_golfer_link_db.playing_handicap,
+                gross_score=hole_result_db.gross_score,
+                playing_handicap=round_golfer_link_db.playing_handicap,
             )
-            net_score = hole_result_db.gross_score - handicap_strokes
+            handicap_strokes = score.handicap_strokes
+            adj_gross_score = score.adjusted_gross_score
+            net_score = score.net_score
             if (
                 (handicap_strokes != hole_result_db.handicap_strokes)
                 or (adj_gross_score != hole_result_db.adjusted_gross_score)
@@ -348,3 +352,81 @@ def recalculate_hole_results(
     if not dry_run:
         session.commit()  # save all corrections at once
     logger.info(f"Corrected errors in {round_error_counter} rounds")
+
+
+def default_update_end(now: datetime) -> datetime:
+    """The weekly update's end date: the Monday after the most recent Sunday
+    (today, if it's Sunday)."""
+    sunday_current = now - timedelta(days=(now.weekday() + 1) % 7)
+    return sunday_current + timedelta(days=1)
+
+
+# --- Qualifying scores ---------------------------------------------------------------
+
+
+def get_qualifying_score(session: Session, qualifying_score_id: int) -> QualifyingScore:
+    """Raises NotFoundError if the qualifying score doesn't exist."""
+    qualifying_score_db = db_handicaps.get_qualifying_score(
+        session, qualifying_score_id
+    )
+    if not qualifying_score_db:
+        raise NotFoundError("Qualifying score not found")
+    return qualifying_score_db
+
+
+def create_qualifying_score(
+    session: Session,
+    qualifying_score: QualifyingScoreCreate,
+    use_legacy_handicapping: bool = False,
+) -> QualifyingScore:
+    """Saves the score and, once the golfer has more than one, sets their
+    handicap index from their qualifying scores. Both are committed together."""
+    golfer_db = db_golfers.get_by_id(session, qualifying_score.golfer_id)
+    if not golfer_db:
+        raise NotFoundError("Qualifying score data invalid, no such golfer")
+    qualifying_score_db = db_handicaps.create_qualifying_score(
+        session, qualifying_score
+    )
+
+    qualifying_scores_db = db_handicaps.get_qualifying_scores_for_golfer(
+        session, golfer_db.id
+    )
+    if len(qualifying_scores_db) > 1:
+        if use_legacy_handicapping:
+            handicap_system = APLLegacyHandicapSystem()
+        else:
+            handicap_system = APLHandicapSystem()
+        db_golfers.update_golfer(
+            session,
+            golfer_db.id,
+            GolferUpdate(
+                handicap_index=handicap_system.compute_handicap_index(
+                    record=[score.score_differential for score in qualifying_scores_db]
+                ),
+                handicap_index_updated=datetime.now(timezone.utc),
+            ),
+        )
+
+    session.commit()
+    session.refresh(qualifying_score_db)
+    return qualifying_score_db
+
+
+def delete_qualifying_score(session: Session, qualifying_score_id: int) -> None:
+    """Raises NotFoundError if the qualifying score doesn't exist."""
+    if db_handicaps.delete_qualifying_score(session, qualifying_score_id) is None:
+        raise NotFoundError("Qualifying score not found")
+    session.commit()
+
+
+def get_latest_handicap_index(session: Session, golfer_id: int) -> float | None:
+    """The golfer's most recent recorded handicap index.
+
+    Raises NotFoundError if the golfer has no handicap history.
+    """
+    history = db_handicaps.get_handicap_history_for_golfer(
+        session=session, golfer_id=golfer_id
+    )
+    if len(history) == 0:
+        raise NotFoundError("No handicap history found for golfer")
+    return history[-1].handicap_index

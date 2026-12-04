@@ -35,7 +35,7 @@ def read_golfers(
     # Return count of relevant golfers from database and golfer data list
     return GolferDataWithCount(
         num_golfers=len(golfer_ids),
-        golfers=db_golfers.get_golfers(
+        golfers=golfers_service.get_golfers_data(
             session=session,
             golfer_ids=golfer_ids,
             min_date=min_date,
@@ -71,19 +71,7 @@ def read_golfer(
     default_min_date, default_max_date = default_handicap_window()
     min_date = min_date or default_min_date
     max_date = max_date or default_max_date
-    golfer_db = db_golfers.get_golfers(
-        session=session,
-        golfer_ids=[
-            golfer_id,
-        ],
-        min_date=min_date,
-        max_date=max_date,
-        include_scoring_record=True,
-        use_legacy_handicapping=False,
-    )
-    if (not golfer_db) or (len(golfer_db) == 0):
-        raise HTTPException(status_code=404, detail="Golfer not found")
-    return golfer_db[0]
+    return golfers_service.get_golfer_data(session, golfer_id, min_date, max_date)
 
 
 @router.patch("/{golfer_id}", response_model=GolferRead)

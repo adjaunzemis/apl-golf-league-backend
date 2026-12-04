@@ -4,6 +4,8 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.models.golfer import Golfer, GolferAffiliation
+from app.utilities.apl_handicap_system import APLHandicapSystem
+from tests.scoring_records import ScoringRecord, days_ago
 
 
 @pytest.mark.parametrize(
@@ -308,3 +310,34 @@ def test_delete_golfer_not_found(session: Session, client_admin: TestClient):
     response = client_admin.delete("/golfers/99999")
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert response.json()["detail"] == "Golfer not found"
+
+
+# --- Pinned before moving the golfer view into the golfers service (#302) --------
+
+
+def test_golfer_view_handicap_data_and_member_since(
+    session: Session, client_unauthorized: TestClient
+):
+    record = ScoringRecord(session)
+    record.add_round(days_ago(30), 20.0)
+
+    one = client_unauthorized.get(f"/golfers/{record.golfer.id}").json()
+    assert one["member_since"] == days_ago(30).year
+    assert one["handicap_index_data"]["active_handicap_index"] == (
+        APLHandicapSystem().compute_handicap_index(record=[20.0])
+    )
+    assert len(one["handicap_index_data"]["active_rounds"]) == 1
+
+    # The list leaves out each golfer's rounds
+    (listed,) = client_unauthorized.get("/golfers/").json()["golfers"]
+    assert listed["handicap_index_data"]["active_rounds"] == []
+    assert (
+        listed["handicap_index_data"]["active_handicap_index"]
+        == (one["handicap_index_data"]["active_handicap_index"])
+    )
+
+
+def test_read_golfer_not_found_detail(client_unauthorized: TestClient):
+    response = client_unauthorized.get("/golfers/99999")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": "Golfer not found"}

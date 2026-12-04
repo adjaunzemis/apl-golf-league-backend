@@ -10,6 +10,7 @@ from sqlmodel import Session
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.qualifying_score import QualifyingScore, QualifyingScoreType
 from app.utilities.apl_handicap_system import APLHandicapSystem
+from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 
 
 @pytest.fixture()
@@ -126,3 +127,47 @@ def test_delete_qualifying_score(existing_score, session: Session, client_admin)
 def test_delete_qualifying_score_not_found(client_admin: TestClient):
     response = client_admin.delete("/handicaps/qualifying-score/99999")
     assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+# --- Pinned before moving handicap logic into a service (#302) ------------------
+
+
+def test_create_qualifying_score_legacy_handicapping(
+    existing_score, golfer: Golfer, session: Session, client_admin: TestClient
+):
+    response = client_admin.post(
+        "/handicaps/qualifying-score/",
+        params={"use_legacy_handicapping": True},
+        json=qualifying_score(golfer.id, 10.0),
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    session.rollback()
+    session.expire_all()
+    # Both systems currently compute the same index from a record; this pins
+    # that the flag is accepted and the legacy system is used without error
+    expected = APLLegacyHandicapSystem().compute_handicap_index(record=[20.0, 10.0])
+    assert session.get(Golfer, golfer.id).handicap_index == expected
+
+
+@pytest.mark.parametrize(
+    "method, url, detail",
+    [
+        ("get", "/handicaps/qualifying-score/99999", "Qualifying score not found"),
+        ("delete", "/handicaps/qualifying-score/99999", "Qualifying score not found"),
+        ("get", "/handicaps/99999", "No handicap history found for golfer"),
+    ],
+)
+def test_not_found_details(client_admin: TestClient, method, url, detail):
+    response = client_admin.request(method, url)
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": detail}
+
+
+def test_create_qualifying_score_unknown_golfer_detail(client_admin: TestClient):
+    response = client_admin.post(
+        "/handicaps/qualifying-score/", json=qualifying_score(99999, 10.0)
+    )
+    assert response.json() == {
+        "detail": "Qualifying score data invalid, no such golfer"
+    }

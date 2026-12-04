@@ -2,7 +2,7 @@
 
 Keeps database access in the repository layer (app/database).
 
-Routers, services, tasks, utilities and models must not query or write the
+Routers, services, utilities and models must not query or write the
 database themselves. They may only manage the transaction with session.commit(),
 session.refresh() and session.rollback(). See AGENTS.md and #301.
 
@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKED_PACKAGES = [
     "app/routers",
     "app/services",
-    "app/tasks",
     "app/utilities",
     "app/models",
 ]
