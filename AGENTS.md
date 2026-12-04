@@ -12,7 +12,7 @@ Defines architecture, conventions, and expectations for backend development.
 - Database: PostgreSQL
 - Pattern: Service / Repository pattern
   - Repository layer: `app/database/` (the only code that touches the database)
-  - Services layer: planned in #302. Until then, routers and `app/tasks/` (service-like logic) call the repositories directly
+  - Services layer: `app/services/`, being built one area at a time (#302). Areas not moved yet still have their logic in routers and `app/tasks/`
 
 ---
 
@@ -31,12 +31,20 @@ Defines architecture, conventions, and expectations for backend development.
 
 ---
 
-## 🧠 Services Layer (planned, #302)
+## 🧠 Services Layer (`app/services/`, #302)
 
 - Contains ALL business logic
-- Must be independent of FastAPI
+- Must be independent of FastAPI: raise `app.exceptions` errors, never `HTTPException` (`tests/test_architecture.py` fails on a `fastapi` import)
 - Must NOT directly query DB (use repositories)
 - Should be easily unit testable
+
+### Conventions
+- One module per area (e.g. `app/services/golfers.py`); routers import it as `from app.services import golfers as golfers_service`
+- Functions take `session: Session` as the first positional argument and have explicit return types
+- A service function that writes owns the transaction: it calls `session.commit()` once, then `session.refresh()` on what it returns
+- Don't change the caller's input models; use `model_copy(update=...)`
+- Routers keep authorization checks and call repositories directly only for simple reads
+- Tests go in `tests/services/test_services_<module>.py`, calling the service directly
 
 ---
 
@@ -54,10 +62,10 @@ Defines architecture, conventions, and expectations for backend development.
 - When one call writes several records (e.g. nested upserts), raise `app.exceptions.NotFoundError` naming the missing record. The global handler maps it to a 404, and the request's session is closed without committing
 - Never raise `HTTPException` or import FastAPI; the caller maps results to HTTP status codes
 - Writes call `session.flush()` (and `session.refresh()` when needed), never `session.commit()`
-- The caller (router or task) owns the transaction: it calls `session.commit()` once per unit of work, then `session.refresh()` on any object it returns
+- The caller (a service, or a router or task not yet moved to a service) owns the transaction: it calls `session.commit()` once per unit of work, then `session.refresh()` on any object it returns
 - Callers import the module, not single functions: `from app.database import seasons as db_seasons`
 - Every function has tests in `tests/database/test_database_<module>.py`; write endpoints have a commit check (roll back the session after the request and assert the change is still there)
-- `tests/test_architecture.py` fails if routers, tasks, utilities or models access the database directly (anything beyond `session.commit()`, `refresh()` and `rollback()`)
+- `tests/test_architecture.py` fails if routers, services, tasks, utilities or models access the database directly (anything beyond `session.commit()`, `refresh()` and `rollback()`)
 - Exception: the standalone scripts (`app/init_apl_database.py`, `app/add_test_entries_to_database.py`, `app/validate_database_entries.py`) are not converted
 
 ---
