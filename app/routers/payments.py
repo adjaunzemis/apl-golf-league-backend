@@ -4,22 +4,21 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlmodel import Session
 
 from app.database import payments as db_payments
-from app.database import tournaments as db_tournaments
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.payment import (
-    LeagueDuesPayment,
     LeagueDuesPaymentRead,
     LeagueDuesPaymentUpdate,
+    LeagueDuesPaypalTransaction,
     LeagueDuesRead,
     LeagueDuesType,
-    PaymentMethod,
-    TournamentEntryFeePayment,
     TournamentEntryFeePaymentRead,
     TournamentEntryFeePaymentUpdate,
+    TournamentEntryFeePaypalTransaction,
     TournamentEntryFeeType,
 )
 from app.models.user import User
+from app.services import payments as payments_service
 
 router = APIRouter(prefix="/payments", tags=["Payments"])
 
@@ -40,23 +39,6 @@ class LeagueDuesPaymentInfo(APLGLBaseModel):
     is_paid: bool
 
 
-class LeagueDuesPaypalTransactionItem(APLGLBaseModel):
-    id: int | None = None
-    golfer_id: int
-    type: LeagueDuesType
-
-
-class LeagueDuesPaypalTransaction(APLGLBaseModel):
-    year: int
-    amount: float
-    description: str
-    items: list[LeagueDuesPaypalTransactionItem]
-    resource_id: str | None = None
-    update_time: str | None = None
-    payer_name: str | None = None
-    payer_email: str | None = None
-
-
 class TournamentEntryFeePaymentData(TournamentEntryFeePaymentRead):
     golfer_name: str
     golfer_email: str | None
@@ -72,24 +54,6 @@ class TournamentEntryFeePaymentInfo(APLGLBaseModel):
     amount_due: float
     amount_paid: float
     is_paid: bool
-
-
-class TournamentEntryFeePaypalTransactionItem(APLGLBaseModel):
-    id: int | None = None
-    golfer_id: int
-    type: TournamentEntryFeeType
-
-
-class TournamentEntryFeePaypalTransaction(APLGLBaseModel):
-    year: int
-    tournament_id: int
-    amount: float
-    description: str
-    items: list[TournamentEntryFeePaypalTransactionItem]
-    resource_id: str | None = None
-    update_time: str | None = None
-    payer_name: str | None = None
-    payer_email: str | None = None
 
 
 @router.get("/dues/amounts", response_model=list[LeagueDuesRead])
@@ -161,48 +125,9 @@ def post_league_dues_paypal_transaction(
     session: Session = Depends(get_sql_db_session),
     transaction: LeagueDuesPaypalTransaction = Body(...),
 ):
+    # Every error becomes a generic 500 (#317)
     try:
-        first_item_payment_id = None
-        for item in transaction.items:
-            payment_db = None
-            if item.id is not None:
-                payment_db = db_payments.get_league_dues_payment(session, item.id)
-
-            if not payment_db:  # create new payment entry in database
-                dues_amount = db_payments.get_league_dues_amount(
-                    session, transaction.year, item.type
-                )
-
-                payment_db = db_payments.create_league_dues_payment(
-                    session,
-                    LeagueDuesPayment(
-                        golfer_id=item.golfer_id,
-                        year=transaction.year,
-                        type=item.type,
-                        amount_due=dues_amount,
-                    ),
-                )
-
-            # Update payment entry
-            payment_update = LeagueDuesPaymentUpdate(
-                amount_paid=payment_db.amount_due,  # TODO: validate from transaction
-                is_paid=True,  # TODO: validate from transaction
-                method=PaymentMethod.PAYPAL,
-                comment=f"{transaction.description} | {transaction.resource_id} | {transaction.update_time} | {transaction.payer_name} | {transaction.payer_email}",
-            )
-            if first_item_payment_id is not None:
-                payment_update.linked_payment_id = first_item_payment_id
-            payment_db = db_payments.update_league_dues_payment(
-                session, payment_db.id, payment_update
-            )
-
-            # Commit each item, so items already processed stay recorded if a
-            # later item fails
-            session.commit()
-
-            # Cache first payment id of group of items
-            if first_item_payment_id is None:
-                first_item_payment_id = payment_db.id
+        payments_service.record_league_dues_paypal_transaction(session, transaction)
     except Exception as e:
         raise HTTPException(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -223,12 +148,7 @@ def update_league_dues_payment(
             status_code=HTTPStatus.UNAUTHORIZED,
             detail="User not authorized to update payments",
         )
-    payment_db = db_payments.update_league_dues_payment(session, payment_id, payment)
-    if not payment_db:
-        raise HTTPException(status_code=404, detail="Payment not found")
-    session.commit()
-    session.refresh(payment_db)
-    return payment_db
+    return payments_service.update_league_dues_payment(session, payment_id, payment)
 
 
 @router.get(
@@ -299,60 +219,11 @@ def post_tournament_entry_fee_paypal_transaction(
     session: Session = Depends(get_sql_db_session),
     transaction: TournamentEntryFeePaypalTransaction = Body(...),
 ):
+    # Every error becomes a generic 500 (#317)
     try:
-        first_item_payment_id = None
-        for item in transaction.items:
-            payment_db = None
-            if item.id is not None:
-                payment_db = db_payments.get_tournament_entry_fee_payment(
-                    session, item.id
-                )
-
-            if not payment_db:  # create new payment entry in database
-                tournament_db = db_tournaments.get_by_id(
-                    session, transaction.tournament_id
-                )
-                if tournament_db is None:
-                    raise ValueError(
-                        f"Tournament (id={transaction.tournament_id}) not found"
-                    )
-
-                if item.type == TournamentEntryFeeType.MEMBER_FEE:
-                    entry_fee = tournament_db.members_entry_fee
-                else:
-                    entry_fee = tournament_db.non_members_entry_fee
-
-                payment_db = db_payments.create_tournament_entry_fee_payment(
-                    session,
-                    TournamentEntryFeePayment(
-                        golfer_id=item.golfer_id,
-                        year=transaction.year,
-                        tournament_id=transaction.tournament_id,
-                        type=item.type,
-                        amount_due=entry_fee,
-                    ),
-                )
-
-            # Update payment entry
-            payment_update = TournamentEntryFeePaymentUpdate(
-                amount_paid=payment_db.amount_due,  # TODO: validate from transaction
-                is_paid=True,  # TODO: validate from transaction
-                method=PaymentMethod.PAYPAL,
-                comment=f"{transaction.description} | {transaction.resource_id} | {transaction.update_time} | {transaction.payer_name} | {transaction.payer_email}",
-            )
-            if first_item_payment_id is not None:
-                payment_update.linked_payment_id = first_item_payment_id
-            payment_db = db_payments.update_tournament_entry_fee_payment(
-                session, payment_db.id, payment_update
-            )
-
-            # Commit each item, so items already processed stay recorded if a
-            # later item fails
-            session.commit()
-
-            # Cache first payment id of group of items
-            if first_item_payment_id is None:
-                first_item_payment_id = payment_db.id
+        payments_service.record_tournament_entry_fee_paypal_transaction(
+            session, transaction
+        )
     except Exception as e:
         raise HTTPException(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -373,11 +244,6 @@ def update_tournament_entry_fee_payment(
             status_code=HTTPStatus.UNAUTHORIZED,
             detail="User not authorized to update payments",
         )
-    payment_db = db_payments.update_tournament_entry_fee_payment(
+    return payments_service.update_tournament_entry_fee_payment(
         session, payment_id, payment
     )
-    if not payment_db:
-        raise HTTPException(status_code=404, detail="Payment not found")
-    session.commit()
-    session.refresh(payment_db)
-    return payment_db
