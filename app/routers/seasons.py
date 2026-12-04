@@ -4,9 +4,9 @@ from sqlmodel import Session
 
 from app.database import seasons as db_seasons
 from app.dependencies import get_current_active_user, get_sql_db_session
-from app.models.season import Season, SeasonCreate
+from app.models.season import GolferSeasonStatistics, Season, SeasonCreate
 from app.models.user import User
-from app.tasks.seasons import GolferSeasonStatistics, compile_season_statistics
+from app.services import seasons as seasons_service
 
 router = APIRouter(prefix="/seasons", tags=["Seasons"])
 
@@ -45,15 +45,7 @@ def create_season(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Insufficient privileges to create season",
         )
-    season_db = db_seasons.create_season(session, new_season)
-    if season_db is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Unable to create season",
-        )
-    session.commit()
-    session.refresh(season_db)
-    return season_db
+    return seasons_service.create_season(session, new_season)
 
 
 @router.get("/active/", response_model=Season)
@@ -79,14 +71,7 @@ def set_active_season(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Insufficient privileges to set active season",
         )
-    season_db = db_seasons.set_active_season(session, year)
-    if season_db is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Season not found"
-        )
-    session.commit()
-    session.refresh(season_db)
-    return season_db
+    return seasons_service.set_active_season(session, year)
 
 
 @router.delete("/{year}")
@@ -101,14 +86,7 @@ def delete_season(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Insufficient privileges to delete season",
         )
-    season_db = db_seasons.delete_season(session, year)
-    if season_db is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Unable to delete season",
-        )
-    session.commit()
-    return season_db
+    return seasons_service.delete_season(session, year)
 
 
 @router.get("/{year}/statistics", response_model=dict[int, GolferSeasonStatistics])
@@ -117,4 +95,4 @@ def get_season_statistics(
     session: Session = Depends(get_sql_db_session),
     year: int,
 ):
-    return compile_season_statistics(session=session, year=year)
+    return seasons_service.compile_season_statistics(session=session, year=year)

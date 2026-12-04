@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 from sqlmodel import Session, select
 
@@ -280,3 +282,28 @@ def test_delete_golfer_commits(session: Session):
 def test_delete_golfer_not_found(session: Session):
     with pytest.raises(NotFoundError, match="Golfer not found"):
         golfers_service.delete_golfer(session, 99999)
+
+
+# --- Golfer view -----------------------------------------------------------------
+
+
+def test_get_golfer_data_not_found(session: Session):
+    with pytest.raises(NotFoundError, match="Golfer not found"):
+        golfers_service.get_golfer_data(
+            session,
+            99999,
+            datetime(2024, 1, 1, tzinfo=timezone.utc),
+            datetime(2025, 1, 1, tzinfo=timezone.utc),
+        )
+
+
+def test_get_golfers_data(session: Session):
+    golfer = add_golfer(session, "John Doe")
+    (data,) = golfers_service.get_golfers_data(
+        session,
+        [golfer.id, 99999],
+        datetime(2024, 1, 1, tzinfo=timezone.utc),
+        datetime(2025, 1, 1, tzinfo=timezone.utc),
+    )
+    assert (data.golfer_id, data.member_since) == (golfer.id, None)
+    assert data.handicap_index_data.active_handicap_index is None

@@ -1,3 +1,5 @@
+"""Season rules: managing seasons and compiling season statistics."""
+
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -6,22 +8,12 @@ from sqlmodel import Session
 
 from app.database import golfers as db_golfers
 from app.database import handicaps as db_handicaps
-from app.models.base import APLGLBaseModel
+from app.database import seasons as db_seasons
+from app.exceptions import NotFoundError, UnprocessableError
 from app.models.golfer import Golfer
 from app.models.round import RoundSummary, RoundType
-from app.tasks.handicaps import get_handicap_index_data
-
-
-class GolferSeasonStatistics(APLGLBaseModel):
-    golfer_id: int
-    name: str
-    starting_handicap_index: float
-    current_handicap_index: float
-    rounds_played: int
-    avg_gross_to_par: float
-    avg_gross_differential: float
-    avg_net_to_par: float
-    avg_net_differential: float
+from app.models.season import GolferSeasonStatistics, Season, SeasonCreate
+from app.services.handicaps import get_handicap_index_data
 
 
 def get_rounds_for_golfer(*, session: Session, year: int, golfer_db: Golfer):
@@ -240,3 +232,34 @@ def compile_season_statistics(*, session: Session, year: int):
                 )
 
     return stats
+
+
+def create_season(session: Session, new_season: SeasonCreate) -> Season:
+    """Raises UnprocessableError if the season can't be created (e.g. it exists)."""
+    season_db = db_seasons.create_season(session, new_season)
+    if season_db is None:
+        raise UnprocessableError("Unable to create season")
+    session.commit()
+    session.refresh(season_db)
+    return season_db
+
+
+def set_active_season(session: Session, year: int) -> Season:
+    """Makes the season the only active one. Raises NotFoundError if it doesn't
+    exist."""
+    season_db = db_seasons.set_active_season(session, year)
+    if season_db is None:
+        raise NotFoundError("Season not found")
+    session.commit()
+    session.refresh(season_db)
+    return season_db
+
+
+def delete_season(session: Session, year: int) -> Season:
+    """Raises UnprocessableError if the season can't be deleted (it doesn't
+    exist or is active)."""
+    season_db = db_seasons.delete_season(session, year)
+    if season_db is None:
+        raise UnprocessableError("Unable to delete season")
+    session.commit()
+    return season_db

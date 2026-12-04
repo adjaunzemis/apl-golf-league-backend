@@ -2,13 +2,16 @@
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 
 from rapidfuzz import fuzz
 from sqlmodel import Session
 
 from app.database import golfers as db_golfers
 from app.exceptions import ConflictError, NotFoundError, ValidationError
+from app.models.composite import GolferData
 from app.models.golfer import Golfer, GolferCreate, GolferUpdate
+from app.services import handicaps as handicaps_service
 
 NAME_MIN_LENGTH = 3
 NAME_MAX_LENGTH = 25
@@ -184,3 +187,54 @@ def delete_golfer(session: Session, golfer_id: int) -> None:
     if db_golfers.delete_golfer(session=session, golfer_id=golfer_id) is None:
         raise NotFoundError("Golfer not found")
     session.commit()
+
+
+def get_golfers_data(
+    session: Session,
+    golfer_ids: list[int],
+    min_date: datetime,
+    max_date: datetime,
+    include_scoring_record: bool = False,
+    use_legacy_handicapping: bool = False,
+) -> list[GolferData]:
+    """The golfers with their year joined and handicap index data (from up to
+    10 rounds between min_date and max_date)."""
+    return [
+        GolferData(
+            golfer_id=golfer.id,
+            name=golfer.name,
+            email=golfer.email,
+            phone=golfer.phone,
+            affiliation=golfer.affiliation,
+            member_since=db_golfers.get_golfer_year_joined(
+                session=session, golfer_id=golfer.id
+            ),
+            handicap_index_data=handicaps_service.get_handicap_index_data(
+                session=session,
+                golfer_id=golfer.id,
+                min_date=min_date,
+                max_date=max_date,
+                limit=10,
+                include_rounds=include_scoring_record,
+                use_legacy_handicapping=use_legacy_handicapping,
+            ),
+        )
+        for golfer in db_golfers.get_by_ids(session, golfer_ids)
+    ]
+
+
+def get_golfer_data(
+    session: Session, golfer_id: int, min_date: datetime, max_date: datetime
+) -> GolferData:
+    """One golfer with their scoring record. Raises NotFoundError if missing."""
+    golfers = get_golfers_data(
+        session,
+        golfer_ids=[golfer_id],
+        min_date=min_date,
+        max_date=max_date,
+        include_scoring_record=True,
+        use_legacy_handicapping=False,
+    )
+    if not golfers:
+        raise NotFoundError("Golfer not found")
+    return golfers[0]

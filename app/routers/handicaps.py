@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta, timezone
-from http import HTTPStatus
 
 from fastapi import (
     APIRouter,
@@ -12,11 +11,9 @@ from fastapi import (
 )
 from sqlmodel import Session
 
-from app.database import golfers as db_golfers
 from app.database import handicaps as db_handicap
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
-from app.models.golfer import GolferUpdate
 from app.models.handicap import HandicapIndexData, ScoringRecordRound
 from app.models.qualifying_score import (
     QualifyingScoreCreate,
@@ -25,9 +22,7 @@ from app.models.qualifying_score import (
 from app.models.responses import OkResponse
 from app.models.round import RoundSummary
 from app.models.user import User
-from app.tasks.handicaps import get_handicap_index_data, update_golfer_handicaps
-from app.utilities.apl_handicap_system import APLHandicapSystem
-from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
+from app.services import handicaps as handicaps_service
 from app.utilities.dates import default_handicap_window
 
 router = APIRouter(prefix="/handicaps", tags=["Handicaps"])
@@ -82,7 +77,7 @@ def get_handicap_index(
     default_min_date, default_max_date = default_handicap_window()
     min_date = min_date or default_min_date
     max_date = max_date or default_max_date
-    return get_handicap_index_data(
+    return handicaps_service.get_handicap_index_data(
         session=session,
         golfer_id=golfer_id,
         min_date=min_date,
@@ -133,40 +128,9 @@ def create_qualifying_score(
     use_legacy_handicapping: bool = False,
 ):
     # TODO: Validate current user credentials
-    # Validate and submit qualifying score data
-    golfer_db = db_golfers.get_by_id(session, qualifying_score.golfer_id)
-    if not golfer_db:
-        raise HTTPException(
-            HTTPStatus.NOT_FOUND, "Qualifying score data invalid, no such golfer"
-        )
-    qualifying_score_db = db_handicap.create_qualifying_score(session, qualifying_score)
-    # Update golfer handicap index (if possible)
-    qualifying_scores_db = db_handicap.get_qualifying_scores_for_golfer(
-        session, golfer_db.id
+    return handicaps_service.create_qualifying_score(
+        session, qualifying_score, use_legacy_handicapping=use_legacy_handicapping
     )
-    if len(qualifying_scores_db) > 1:
-        if use_legacy_handicapping:
-            handicap_system = APLLegacyHandicapSystem()
-        else:
-            handicap_system = APLHandicapSystem()
-        db_golfers.update_golfer(
-            session,
-            golfer_db.id,
-            GolferUpdate(
-                handicap_index=handicap_system.compute_handicap_index(
-                    record=[
-                        qualifying_score.score_differential
-                        for qualifying_score in qualifying_scores_db
-                    ]
-                ),
-                handicap_index_updated=datetime.now(timezone.utc),
-            ),
-        )
-    # Commit the qualifying score and any handicap update together
-    session.commit()
-    session.refresh(qualifying_score_db)
-    # Return new qualifying score database entry
-    return qualifying_score_db
 
 
 @router.get(
@@ -175,12 +139,7 @@ def create_qualifying_score(
 def read_qualifying_score(
     *, session: Session = Depends(get_sql_db_session), qualifying_score_id: int
 ):
-    qualifying_score_db = db_handicap.get_qualifying_score(session, qualifying_score_id)
-    if not qualifying_score_db:
-        raise HTTPException(
-            status_code=HTTPStatus.NOT_FOUND, detail="Qualifying score not found"
-        )
-    return qualifying_score_db
+    return handicaps_service.get_qualifying_score(session, qualifying_score_id)
 
 
 @router.delete("/qualifying-score/{qualifying_score_id}", response_model=OkResponse)
@@ -191,14 +150,7 @@ def delete_qualifying_score(
     qualifying_score_id: int,
 ):
     # TODO: Validate current user credentials
-    qualifying_score_db = db_handicap.delete_qualifying_score(
-        session, qualifying_score_id
-    )
-    if not qualifying_score_db:
-        raise HTTPException(
-            status_code=HTTPStatus.NOT_FOUND, detail="Qualifying score not found"
-        )
-    session.commit()
+    handicaps_service.delete_qualifying_score(session, qualifying_score_id)
     return {"ok": True}
 
 
@@ -206,14 +158,7 @@ def delete_qualifying_score(
 def get_golfer_handicap_index(
     *, session: Session = Depends(get_sql_db_session), golfer_id: int
 ):
-    handicap_history = db_handicap.get_handicap_history_for_golfer(
-        session=session, golfer_id=golfer_id
-    )
-    if len(handicap_history) == 0:
-        raise HTTPException(
-            HTTPStatus.NOT_FOUND, "No handicap history found for golfer"
-        )
-    return handicap_history[-1].handicap_index
+    return handicaps_service.get_latest_handicap_index(session, golfer_id)
 
 
 @router.get("/scoring-record-rounds/{golfer_id}")
@@ -249,21 +194,13 @@ def update_handicaps(
             detail=f"User '{current_user.name}' not authorized for handicap updates",
         )
 
-    if request.update_end is not None:
-        update_end = request.update_end
-    else:
-        sunday_current = datetime.now(timezone.utc) - timedelta(
-            days=(datetime.now(timezone.utc).weekday() + 1) % 7
-        )
-        update_end = sunday_current + timedelta(days=1)
-
-    if request.prior_update_end is not None:
-        prior_update_end = request.prior_update_end
-    else:
-        prior_update_end = update_end - timedelta(days=7)
+    update_end = request.update_end or handicaps_service.default_update_end(
+        datetime.now(timezone.utc)
+    )
+    prior_update_end = request.prior_update_end or update_end - timedelta(days=7)
 
     background_tasks.add_task(
-        update_golfer_handicaps,
+        handicaps_service.update_golfer_handicaps,
         session=session,
         golfer_id=request.golfer_id,
         prior_end_date=prior_update_end,
