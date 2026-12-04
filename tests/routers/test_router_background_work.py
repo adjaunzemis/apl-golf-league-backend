@@ -11,11 +11,14 @@ import pytest
 from fastapi import status
 from sqlmodel import Session, select
 
+from app.api import app
+from app.dependencies import get_current_user
 from app.models.flight import Flight
 from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer
 from app.models.match import Match
 from app.models.team import Team
+from app.models.user import User
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from tests.scoring_records import ScoringRecord, days_ago
 
@@ -88,16 +91,38 @@ def test_initialize_schedule_unknown_flight(client_admin):
     assert response.json()["detail"] == "Unable to find flight with id=99999"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="initialize-schedule has no authentication #348",
-)
 def test_initialize_schedule_requires_login(flight_id: int, client_unauthorized):
     response = client_unauthorized.post(
         "/flights/initialize-schedule", json={"flight_id": flight_id, "dry_run": True}
     )
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_initialize_schedule_requires_permission(flight_id: int, client_non_admin):
+    response = client_non_admin.post(
+        "/flights/initialize-schedule", json={"flight_id": flight_id, "dry_run": True}
+    )
+
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.json()["detail"] == (
+        "User not authorized to initialize flight schedules"
+    )
+
+
+def test_initialize_schedule_edit_flights_permission(
+    flight_id: int, session: Session, client_unauthorized
+):
+    app.dependency_overrides[get_current_user] = lambda: User(
+        username="secretary", is_admin=False, edit_flights=True, disabled=False
+    )
+    response = client_unauthorized.post(
+        "/flights/initialize-schedule", json={"flight_id": flight_id}
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    session.rollback()  # committed changes survive a rollback
+    assert len(matches(session, flight_id)) > 0
 
 
 # --- Handicap updates ----------------------------------------------------------
