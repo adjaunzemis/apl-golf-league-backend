@@ -339,3 +339,71 @@ def test_post_tournament_entry_fee_paypal_transaction_unknown_tournament(
         ),
     )
     assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+
+
+# --- Pinned before moving payment logic into a service (#302) -------------------
+
+
+@pytest.mark.parametrize("kind", ["dues", "fees"])
+def test_update_payment_not_found_detail(client_treasurer: TestClient, kind: str):
+    response = client_treasurer.patch(f"/payments/{kind}/99999", json={"is_paid": True})
+    assert response.json() == {"detail": "Payment not found"}
+
+
+def test_paypal_transaction_response_and_comment(
+    dues, golfers, session: Session, client_unauthorized: TestClient
+):
+    response = client_unauthorized.post(
+        "/payments/dues",
+        json=paypal_transaction(
+            year=2024,
+            items=[{"id": dues.id, "golfer_id": golfers[0].id, "type": "FLIGHT_DUES"}],
+        ),
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() is None
+
+    session.rollback()
+    session.expire_all()
+    assert session.get(LeagueDuesPayment, dues.id).comment == (
+        "Dues | PAYPAL-123 | 2024-04-01T12:00:00Z | Alice | alice@example.com"
+    )
+
+
+@pytest.mark.parametrize("kind", ["dues", "fees"])
+def test_paypal_transaction_error_detail(
+    golfers, tournament, client_unauthorized: TestClient, kind: str
+):
+    item_type = "FLIGHT_DUES" if kind == "dues" else "MEMBER_FEE"
+    response = client_unauthorized.post(
+        f"/payments/{kind}",
+        json=paypal_transaction(
+            year=1999,  # no dues amount configured
+            tournament_id=99999,
+            items=[{"golfer_id": golfers[0].id, "type": item_type}],
+        ),
+    )
+    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+    assert response.json() == {
+        "detail": "Unexpected error processing PayPal transaction - "
+        "please contact treasurer or webmaster!"
+    }
+
+
+def test_paypal_fee_for_existing_record_skips_tournament_lookup(
+    fee, golfers, session: Session, client_unauthorized: TestClient
+):
+    # An item with an existing payment id is marked paid without looking up
+    # the transaction's tournament
+    response = client_unauthorized.post(
+        "/payments/fees",
+        json=paypal_transaction(
+            year=2024,
+            tournament_id=99999,
+            items=[{"id": fee.id, "golfer_id": golfers[0].id, "type": "MEMBER_FEE"}],
+        ),
+    )
+    assert response.status_code == status.HTTP_200_OK
+    session.rollback()
+    session.expire_all()
+    assert session.get(TournamentEntryFeePayment, fee.id).is_paid
