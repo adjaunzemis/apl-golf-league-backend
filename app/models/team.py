@@ -5,7 +5,7 @@ from sqlmodel import Field, Relationship
 from app.models.base import APLGLBaseModel
 from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer
-from app.models.team_golfer_link import TeamGolferLink
+from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.models.tournament_team_link import TournamentTeamLink
 
 if TYPE_CHECKING:  # only for type checkers; avoids import cycles at runtime
@@ -38,3 +38,17 @@ class TeamUpdate(APLGLBaseModel):
 
 class TeamRead(TeamBase):
     id: int
+
+
+class TeamGolferSignupData(APLGLBaseModel):
+    golfer_id: int
+    golfer_name: str
+    role: TeamRole
+    division_id: int
+
+
+class TeamSignupData(APLGLBaseModel):
+    flight_id: int | None = None
+    tournament_id: int | None = None
+    name: str
+    golfer_data: list[TeamGolferSignupData]
