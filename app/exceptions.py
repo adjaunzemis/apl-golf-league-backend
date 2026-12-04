@@ -48,3 +48,13 @@ class NotAcceptableError(AppError):
     """
 
     status_code = 406
+
+
+class UnprocessableError(AppError):
+    """The request names records that are in the wrong state for it (422), e.g.
+    a golfer who isn't on the round.
+
+    422 is kept from the original endpoints for API compatibility.
+    """
+
+    status_code = 422

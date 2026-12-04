@@ -13,6 +13,7 @@ from app.exceptions import (
     ConflictError,
     NotAcceptableError,
     NotFoundError,
+    UnprocessableError,
     ValidationError,
 )
 from app.models.season import Season
@@ -30,6 +31,7 @@ def client() -> TestClient:
             "validation": ValidationError("Week must be between 1 and 18"),
             "conflict": ConflictError("Team name already taken"),
             "locked": NotAcceptableError("Flight 'A (2024)' is locked"),
+            "unprocessable": UnprocessableError("Golfer already assigned"),
             "other": RuntimeError("unexpected"),
         }
         raise errors[kind]
@@ -44,6 +46,11 @@ def client() -> TestClient:
         ("validation", status.HTTP_400_BAD_REQUEST, "Week must be between 1 and 18"),
         ("conflict", status.HTTP_409_CONFLICT, "Team name already taken"),
         ("locked", status.HTTP_406_NOT_ACCEPTABLE, "Flight 'A (2024)' is locked"),
+        (
+            "unprocessable",
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Golfer already assigned",
+        ),
     ],
 )
 def test_domain_errors_map_to_status_and_detail(client, kind, status_code, detail):
@@ -64,7 +71,13 @@ def test_domain_errors_are_also_builtin_errors():
     assert issubclass(ValidationError, ValueError)
     assert all(
         issubclass(e, AppError)
-        for e in (NotFoundError, ValidationError, ConflictError, NotAcceptableError)
+        for e in (
+            NotFoundError,
+            ValidationError,
+            ConflictError,
+            NotAcceptableError,
+            UnprocessableError,
+        )
     )
 
 

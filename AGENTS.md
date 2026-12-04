@@ -27,7 +27,7 @@ Defines architecture, conventions, and expectations for backend development.
 - Validate inputs at boundary
 - Return consistent response models
 - Use proper HTTP status codes
-- Errors: repositories and services raise `app.exceptions` errors (`NotFoundError` 404, `ValidationError` 400, `ConflictError` 409, `NotAcceptableError` 406 when a record's state blocks the change, e.g. a locked tournament, kept for API compatibility). A global handler (`app/exception_handlers.py`) turns them into `{"detail": ...}` responses, so routers don't catch them to convert. Routers still raise `HTTPException` for authorization and request-level checks
+- Errors: repositories and services raise `app.exceptions` errors (`NotFoundError` 404, `ValidationError` 400, `ConflictError` 409, and, kept for API compatibility, `NotAcceptableError` 406 when a record's state blocks the change, e.g. a locked tournament, and `UnprocessableError` 422). A global handler (`app/exception_handlers.py`) turns them into `{"detail": ...}` responses, so routers don't catch them to convert. Routers still raise `HTTPException` for authorization and request-level checks
 
 ---
 
