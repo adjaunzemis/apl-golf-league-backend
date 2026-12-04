@@ -4,7 +4,7 @@ from sqlmodel import Session, select
 
 from app.database import divisions as db_divisions
 from app.database import rounds as db_rounds
-from app.database.exceptions import NotFoundError
+from app.exceptions import NotFoundError
 from app.models.composite import (
     GolferTeamData,
     TournamentData,

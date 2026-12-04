@@ -3,7 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.database import tournaments as db_tournaments
-from app.database.exceptions import NotFoundError
+from app.exceptions import NotFoundError
 from app.models.division import DivisionCreate
 from app.models.team_golfer_link import TeamRole
 from app.models.tee import TeeGender

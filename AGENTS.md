@@ -27,6 +27,7 @@ Defines architecture, conventions, and expectations for backend development.
 - Validate inputs at boundary
 - Return consistent response models
 - Use proper HTTP status codes
+- Errors: repositories and services raise `app.exceptions` errors (`NotFoundError` 404, `ValidationError` 400, `ConflictError` 409). A global handler (`app/exception_handlers.py`) turns them into `{"detail": ...}` responses, so routers don't catch them to convert. Routers still raise `HTTPException` for authorization and request-level checks
 
 ---
 
@@ -50,7 +51,7 @@ Defines architecture, conventions, and expectations for backend development.
 - One module per aggregate (e.g. `app/database/seasons.py`); engine and session setup live in `app/database/session.py`
 - Functions take `session: Session` as the first positional argument and have explicit return types
 - Return SQLModel tables or `APLGLBaseModel` read models; return `None` for not found
-- When one call writes several records (e.g. nested upserts), raise `app.database.exceptions.NotFoundError` naming the missing record; the caller rolls back and maps it to a 404
+- When one call writes several records (e.g. nested upserts), raise `app.exceptions.NotFoundError` naming the missing record. The global handler maps it to a 404, and the request's session is closed without committing
 - Never raise `HTTPException` or import FastAPI; the caller maps results to HTTP status codes
 - Writes call `session.flush()` (and `session.refresh()` when needed), never `session.commit()`
 - The caller (router or task) owns the transaction: it calls `session.commit()` once per unit of work, then `session.refresh()` on any object it returns

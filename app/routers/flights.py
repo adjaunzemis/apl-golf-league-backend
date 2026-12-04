@@ -9,7 +9,6 @@ from sqlmodel import Session
 from app.database import flights as db_flights
 from app.database import matches as db_matches
 from app.database import teams as db_teams
-from app.database.exceptions import NotFoundError
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
 from app.models.composite import FlightData
@@ -151,11 +150,9 @@ def delete_flight(
 
 def save_flight(*, session: Session, flight_data: FlightCreate) -> FlightRead:
     """Creates or updates a flight with its divisions, committing once."""
-    try:
-        flight_db = db_flights.upsert_flight(session, flight_data)
-    except NotFoundError as e:
-        session.rollback()
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e)) from e
+    # Raises NotFoundError (404) if a referenced record is missing; the
+    # request's session is then closed without committing anything
+    flight_db = db_flights.upsert_flight(session, flight_data)
     session.commit()
     session.refresh(flight_db)
     return flight_db

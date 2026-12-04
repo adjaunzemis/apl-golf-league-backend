@@ -2,7 +2,7 @@ from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
 from app.database import divisions as db_divisions
-from app.database.exceptions import NotFoundError
+from app.exceptions import NotFoundError
 from app.models.composite import (
     FlightData,
     FlightTeamReadWithGolfers,
