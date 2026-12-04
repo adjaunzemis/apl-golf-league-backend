@@ -11,7 +11,7 @@ from app.database import rounds as db_rounds
 from app.database import teams as db_teams
 from app.database import tournaments as db_tournaments
 from app.database.handicaps import get_handicap_system_for_year
-from app.exceptions import LockedError, NotFoundError
+from app.exceptions import NotAcceptableError, NotFoundError
 from app.models.composite import TournamentData
 from app.models.hole_result import HoleResult
 from app.models.round import Round, RoundSummary, RoundType, ScoringType
@@ -96,7 +96,7 @@ def post_rounds(
 
     A round the team already has (same golfer and tee) is skipped. All rounds
     are committed together, so a missing record leaves nothing behind. Raises
-    NotFoundError for a missing record and LockedError if the tournament is
+    NotFoundError for a missing record and NotAcceptableError if the tournament is
     locked.
     """
     ahs = APLHandicapSystem()
@@ -106,7 +106,7 @@ def post_rounds(
             f"Tournament (id={tournament_input.tournament_id}) not found"
         )
     if tournament_db.locked:
-        raise LockedError(
+        raise NotAcceptableError(
             f"Tournament '{tournament_db.name} ({tournament_db.year})' is locked"
         )
 

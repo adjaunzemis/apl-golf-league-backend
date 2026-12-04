@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlmodel import Session, select
 
-from app.exceptions import LockedError, NotFoundError
+from app.exceptions import NotAcceptableError, NotFoundError
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.hole import Hole
 from app.models.round import HoleResultInput, Round, RoundInput
@@ -85,7 +85,9 @@ def test_post_rounds_locked(league: League, session: Session):
     tournament.locked = True
     session.add(tournament)
     session.commit()
-    with pytest.raises(LockedError, match="'Test Tournament \\(2024\\)' is locked"):
+    with pytest.raises(
+        NotAcceptableError, match="'Test Tournament \\(2024\\)' is locked"
+    ):
         tournaments_service.post_rounds(session, rounds_input(session, league))
 
 

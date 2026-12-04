@@ -11,7 +11,7 @@ from app.exception_handlers import register_exception_handlers
 from app.exceptions import (
     AppError,
     ConflictError,
-    LockedError,
+    NotAcceptableError,
     NotFoundError,
     ValidationError,
 )
@@ -29,7 +29,7 @@ def client() -> TestClient:
             "not-found": NotFoundError("Track (id=5) not found"),
             "validation": ValidationError("Week must be between 1 and 18"),
             "conflict": ConflictError("Team name already taken"),
-            "locked": LockedError("Flight 'A (2024)' is locked"),
+            "locked": NotAcceptableError("Flight 'A (2024)' is locked"),
             "other": RuntimeError("unexpected"),
         }
         raise errors[kind]
@@ -64,7 +64,7 @@ def test_domain_errors_are_also_builtin_errors():
     assert issubclass(ValidationError, ValueError)
     assert all(
         issubclass(e, AppError)
-        for e in (NotFoundError, ValidationError, ConflictError, LockedError)
+        for e in (NotFoundError, ValidationError, ConflictError, NotAcceptableError)
     )
 
 
