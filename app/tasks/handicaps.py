@@ -3,7 +3,6 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi_mail import FastMail, MessageSchema, MessageType
 from loguru import logger
-from pydantic import EmailStr
 from sqlmodel import Session
 
 from app.database import golfers as db_golfers
@@ -249,9 +248,7 @@ def update_golfer_handicaps(
         )
         message = MessageSchema(
             subject=f"[APL Golf League] Handicap Update Report {'(Dry-Run)' if dry_run else ''} - {datetime.now(timezone.utc).date().isoformat()}",
-            recipients=[
-                EmailStr(hc.email) for hc in handicappers if hc.email is not None
-            ],
+            recipients=[hc.email for hc in handicappers if hc.email is not None],
             template_body={
                 "update_date": datetime.now(timezone.utc)
                 .replace(microsecond=0)
