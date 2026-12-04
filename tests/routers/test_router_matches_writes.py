@@ -7,7 +7,9 @@ from sqlmodel import Session, select
 
 from app.api import app
 from app.dependencies import get_current_user
+from app.models.flight import Flight
 from app.models.hole import Hole
+from app.models.hole_result import HoleResult
 from app.models.match import Match
 from app.models.match_round_link import MatchRoundLink
 from app.models.user import User
@@ -265,3 +267,76 @@ def test_post_match_rounds_team_not_found(league, open_match, session, client_ad
         client_admin, match_rounds_payload(session, league, open_match, team_id=99999)
     )
     assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+# --- Pinned before moving match logic into a service (#302) ---------------------
+
+
+@pytest.mark.parametrize("method", ["get", "patch", "delete"])
+def test_match_not_found_detail(client_admin: TestClient, method: str):
+    response = client_admin.request(method, "/matches/99999", json={})
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": "Match not found"}
+
+
+def test_post_match_rounds_scores_holes(league, open_match, session, client_admin):
+    payload = match_rounds_payload(session, league, open_match)
+    payload["rounds"][0]["golfer_playing_handicap"] = 3  # a stroke on holes 1-3
+    payload["rounds"][0]["holes"] = [
+        {"hole_id": h["hole_id"], "gross_score": 9}
+        for h in payload["rounds"][0]["holes"]
+    ]
+    assert post_rounds(client_admin, payload).status_code == status.HTTP_200_OK
+
+    session.rollback()
+    (link,) = session.exec(
+        select(MatchRoundLink).where(
+            MatchRoundLink.match_id == open_match.id,
+            MatchRoundLink.team_id == league.home_team_id,
+        )
+    ).all()
+    results = session.exec(
+        select(HoleResult, Hole)
+        .join(Hole, Hole.id == HoleResult.hole_id)
+        .where(HoleResult.round_id == link.round_id)
+    ).all()
+    for result, hole in results:
+        assert result.gross_score == 9
+        assert result.handicap_strokes == 1
+        assert result.net_score == 8
+        # Net double bogey cap: par + 2 + strokes
+        assert result.adjusted_gross_score == hole.par + 3
+
+
+@pytest.mark.xfail(
+    strict=True, reason="Match rounds can be posted to a locked flight #374"
+)
+def test_post_match_rounds_locked_flight(
+    league, open_match, session, client: TestClient
+):
+    flight = session.get(Flight, league.flight_id)
+    flight.locked = True
+    session.add(flight)
+    session.commit()
+
+    response = post_rounds(client, match_rounds_payload(session, league, open_match))
+    assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Match rounds are accepted for a team that isn't in the match #374",
+)
+def test_post_match_rounds_team_not_in_match(
+    league, open_match, session, client: TestClient
+):
+    payload = match_rounds_payload(
+        session, league, open_match, team_id=league.tournament_team_id
+    )
+    assert post_rounds(client, payload).status_code == status.HTTP_400_BAD_REQUEST
+
+
+@pytest.fixture()
+def client(client_admin) -> TestClient:
+    """Like client_admin, but returns server errors as 500 responses."""
+    return TestClient(app, raise_server_exceptions=False)
