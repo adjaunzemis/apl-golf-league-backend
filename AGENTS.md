@@ -12,7 +12,7 @@ Defines architecture, conventions, and expectations for backend development.
 - Database: PostgreSQL
 - Pattern: Service / Repository pattern
   - Repository layer: `app/database/` (the only code that touches the database)
-  - Services layer: `app/services/`, being built one area at a time (#302). Areas not moved yet still have their logic in routers and `app/tasks/`
+  - Services layer: `app/services/`, being built one area at a time (#302). Areas not moved yet still have their logic in routers and `app/tasks/`. Request and response schemas the services use live in `app/models/`, not in routers
 
 ---
 
@@ -27,7 +27,7 @@ Defines architecture, conventions, and expectations for backend development.
 - Validate inputs at boundary
 - Return consistent response models
 - Use proper HTTP status codes
-- Errors: repositories and services raise `app.exceptions` errors (`NotFoundError` 404, `ValidationError` 400, `ConflictError` 409). A global handler (`app/exception_handlers.py`) turns them into `{"detail": ...}` responses, so routers don't catch them to convert. Routers still raise `HTTPException` for authorization and request-level checks
+- Errors: repositories and services raise `app.exceptions` errors (`NotFoundError` 404, `ValidationError` 400, `ConflictError` 409, `LockedError` 406 for a locked flight or tournament, kept for API compatibility). A global handler (`app/exception_handlers.py`) turns them into `{"detail": ...}` responses, so routers don't catch them to convert. Routers still raise `HTTPException` for authorization and request-level checks
 
 ---
 

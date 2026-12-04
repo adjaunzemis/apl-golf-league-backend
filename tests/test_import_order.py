@@ -17,8 +17,8 @@ import pytest
         "app.database.golfers",
         "app.tasks.handicaps",
         "app.tasks.seasons",
-        "app.tasks.tournaments",
-        "app.tasks.matches",
+        "app.services.tournaments",
+        "app.services.flights",
         "app.api",
     ],
 )

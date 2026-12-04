@@ -14,7 +14,7 @@ from app.models.match import Match
 from app.models.round import Round
 from app.models.team import Team
 from app.models.tournament import Tournament
-from app.tasks.tournaments import compute_team_handicap_scramble
+from app.services.tournaments import compute_team_handicap_scramble
 from tests.league_fixture import League
 
 

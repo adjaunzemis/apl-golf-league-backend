@@ -1,0 +1,162 @@
+from datetime import datetime, timezone
+
+import pytest
+from sqlmodel import Session, select
+
+from app.exceptions import LockedError, NotFoundError
+from app.models.golfer import Golfer, GolferAffiliation
+from app.models.hole import Hole
+from app.models.round import HoleResultInput, Round, RoundInput
+from app.models.team_golfer_link import TeamGolferLink, TeamRole
+from app.models.tournament import Tournament, TournamentCreate, TournamentInput
+from app.services import tournaments as tournaments_service
+from tests.league_fixture import League
+
+
+def rounds_input(
+    session: Session, league: League, **round_overrides
+) -> TournamentInput:
+    holes = session.exec(select(Hole).where(Hole.tee_id == league.mens_tee_id)).all()
+    round_input = {
+        "team_id": league.tournament_team_id,
+        "golfer_ids": [league.tournament_golfer_id],
+        "golfer_playing_handicap": 5,
+        "course_id": league.course_id,
+        "track_id": league.track_id,
+        "tee_id": league.mens_tee_id,
+        "holes": [HoleResultInput(hole_id=h.id, gross_score=4) for h in holes],
+    } | round_overrides
+    return TournamentInput(
+        tournament_id=league.tournament_id,
+        date_played=datetime(2024, 7, 1, tzinfo=timezone.utc),
+        rounds=[RoundInput(**round_input)],
+    )
+
+
+# --- Tournaments ---------------------------------------------------------------
+
+
+def test_get_tournament_data(league: League, session: Session):
+    data = tournaments_service.get_tournament_data(session, league.tournament_id)
+    (team,) = data.teams
+    assert team.id == league.tournament_team_id
+    assert len(team.rounds) == 1
+
+
+def test_unknown_tournament(league: League, session: Session):
+    data = TournamentCreate.model_validate(
+        session.get(Tournament, league.tournament_id).model_dump()
+    )
+    for call in (
+        lambda: tournaments_service.get_tournament_data(session, 99999),
+        lambda: tournaments_service.delete_tournament(session, 99999),
+        lambda: tournaments_service.update_tournament(session, 99999, data),
+    ):
+        with pytest.raises(NotFoundError, match="Tournament not found"):
+            call()
+
+
+def test_update_tournament_commits(league: League, session: Session):
+    tournament = session.get(Tournament, league.tournament_id)
+    data = TournamentCreate.model_validate(tournament.model_dump() | {"name": "New"})
+    tournaments_service.update_tournament(session, league.tournament_id, data)
+    session.rollback()
+    session.expire_all()
+    assert session.get(Tournament, league.tournament_id).name == "New"
+
+
+# --- Rounds --------------------------------------------------------------------
+
+
+def test_post_rounds_commits(league: League, session: Session):
+    (summary,) = tournaments_service.post_rounds(session, rounds_input(session, league))
+    assert summary.gross_score == 12
+    session.rollback()
+    assert session.get(Round, summary.round_id) is not None
+
+
+def test_post_rounds_skips_existing(league: League, session: Session):
+    data = rounds_input(session, league, tee_id=league.ladies_tee_id)
+    assert tournaments_service.post_rounds(session, data) == []
+
+
+def test_post_rounds_locked(league: League, session: Session):
+    tournament = session.get(Tournament, league.tournament_id)
+    tournament.locked = True
+    session.add(tournament)
+    session.commit()
+    with pytest.raises(LockedError, match="'Test Tournament \\(2024\\)' is locked"):
+        tournaments_service.post_rounds(session, rounds_input(session, league))
+
+
+@pytest.mark.parametrize(
+    "override, detail",
+    [
+        ({"golfer_ids": [99999]}, r"Golfer \(id=99999\) not found"),
+        ({"team_id": 99999}, r"Team \(id=99999\) not found"),
+        ({"tee_id": 99999}, r"Tee \(id=99999\) not found"),
+        ({"holes": [HoleResultInput(hole_id=99999, gross_score=4)]}, r"Hole"),
+    ],
+)
+def test_post_rounds_missing_record_saves_nothing(
+    league: League, session: Session, override: dict, detail: str
+):
+    rounds_before = len(session.exec(select(Round)).all())
+    with pytest.raises(NotFoundError, match=detail):
+        tournaments_service.post_rounds(
+            session, rounds_input(session, league, **override)
+        )
+    session.rollback()
+    assert len(session.exec(select(Round)).all()) == rounds_before
+
+
+# --- Handicaps -----------------------------------------------------------------
+
+
+def test_compile_handicaps_individual(league: League, session: Session):
+    golfers, teams = tournaments_service.compile_tournament_handicaps(
+        session=session, tournament_id=league.tournament_id
+    )
+    (golfer,) = golfers
+    assert (golfer.team, golfer.golfer, golfer.division) == (
+        "Tee Party",
+        "Tournament Golfer",
+        "Forward",
+    )
+    assert teams == []
+
+
+def test_compile_handicaps_scramble_team(league: League, session: Session):
+    tournament = session.get(Tournament, league.tournament_id)
+    tournament.scramble = True
+    partner = Golfer(name="Partner", affiliation=GolferAffiliation.APL_EMPLOYEE)
+    session.add_all([tournament, partner])
+    session.flush()
+    session.add(
+        TeamGolferLink(
+            team_id=league.tournament_team_id,
+            golfer_id=partner.id,
+            division_id=league.tournament_division_id,
+            role=TeamRole.PLAYER,
+        )
+    )
+    session.commit()
+
+    golfers, teams = tournaments_service.compile_tournament_handicaps(
+        session=session, tournament_id=league.tournament_id
+    )
+    assert len(golfers) == 2
+    (team,) = teams
+    assert team.team == "Tee Party"
+    assert team.tournament_team_handicap == (
+        tournaments_service.compute_team_handicap_scramble(
+            [g.tournament_course_handicap for g in golfers]
+        )
+    )
+
+
+def test_compile_handicaps_unknown_tournament(session: Session):
+    with pytest.raises(NotFoundError, match="Cannot find tournament with id 99999"):
+        tournaments_service.compile_tournament_handicaps(
+            session=session, tournament_id=99999
+        )

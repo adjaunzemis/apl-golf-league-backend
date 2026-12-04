@@ -8,7 +8,13 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.database import session as db_session
 from app.exception_handlers import register_exception_handlers
-from app.exceptions import AppError, ConflictError, NotFoundError, ValidationError
+from app.exceptions import (
+    AppError,
+    ConflictError,
+    LockedError,
+    NotFoundError,
+    ValidationError,
+)
 from app.models.season import Season
 
 
@@ -23,6 +29,7 @@ def client() -> TestClient:
             "not-found": NotFoundError("Track (id=5) not found"),
             "validation": ValidationError("Week must be between 1 and 18"),
             "conflict": ConflictError("Team name already taken"),
+            "locked": LockedError("Flight 'A (2024)' is locked"),
             "other": RuntimeError("unexpected"),
         }
         raise errors[kind]
@@ -36,6 +43,7 @@ def client() -> TestClient:
         ("not-found", status.HTTP_404_NOT_FOUND, "Track (id=5) not found"),
         ("validation", status.HTTP_400_BAD_REQUEST, "Week must be between 1 and 18"),
         ("conflict", status.HTTP_409_CONFLICT, "Team name already taken"),
+        ("locked", status.HTTP_406_NOT_ACCEPTABLE, "Flight 'A (2024)' is locked"),
     ],
 )
 def test_domain_errors_map_to_status_and_detail(client, kind, status_code, detail):
@@ -55,7 +63,8 @@ def test_domain_errors_are_also_builtin_errors():
     assert issubclass(NotFoundError, LookupError)
     assert issubclass(ValidationError, ValueError)
     assert all(
-        issubclass(e, AppError) for e in (NotFoundError, ValidationError, ConflictError)
+        issubclass(e, AppError)
+        for e in (NotFoundError, ValidationError, ConflictError, LockedError)
     )
 
 

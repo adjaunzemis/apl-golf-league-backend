@@ -37,3 +37,12 @@ class ConflictError(AppError):
     """The request conflicts with existing data, e.g. a duplicate name (409)."""
 
     status_code = 409
+
+
+class LockedError(AppError):
+    """The flight or tournament is locked, so its scores can't change (406).
+
+    406 is kept from the original endpoints for API compatibility.
+    """
+
+    status_code = 406
