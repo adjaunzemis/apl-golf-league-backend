@@ -6,6 +6,7 @@ from app.models.base import APLGLBaseModel
 from app.models.course import Course
 from app.models.division import Division, DivisionCreate
 from app.models.golfer import Golfer, TeamGolferStatistics
+from app.models.round import RoundInput
 from app.models.team import Team
 from app.models.team_golfer_link import TeamRole
 from app.models.tournament_division_link import TournamentDivisionLink
@@ -166,3 +167,32 @@ class TournamentFreeAgentCreate(TournamentFreeAgentBase):
 
 class TournamentFreeAgentGolfer(TournamentTeamGolfer):
     pass
+
+
+class TournamentInput(APLGLBaseModel):
+    tournament_id: int
+    date_played: datetime
+    rounds: list[RoundInput]
+
+
+class TournamentGolferHandicapData(APLGLBaseModel):
+    team: str
+    golfer: str
+    handicap_index: float | None
+    division: str
+    front_tee: str
+    front_par: int
+    front_rating: float
+    front_slope: float
+    front_course_handicap: float
+    back_tee: str
+    back_par: int
+    back_rating: float
+    back_slope: float
+    back_course_handicap: float
+    tournament_course_handicap: int
+
+
+class TournamentTeamHandicapData(APLGLBaseModel):
+    team: str
+    tournament_team_handicap: int

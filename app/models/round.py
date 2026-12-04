@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from pydantic import model_validator
 from sqlalchemy import Column
 from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, Relationship
@@ -175,3 +176,30 @@ class RoundSubmissionResponse(APLGLBaseModel):
     course_handicap: int
     holes: list[HoleResultSubmissionResponse] = Field(default_factory=list)
     is_valid: bool = False
+
+
+class HoleResultInput(APLGLBaseModel):
+    hole_id: int
+    gross_score: int
+
+
+class RoundInput(APLGLBaseModel):
+    team_id: int
+    golfer_id: int | None = None  # TODO: Remove, deprecated
+    golfer_ids: list[int]
+    golfer_playing_handicap: int
+    course_id: int
+    track_id: int
+    tee_id: int
+    holes: list[HoleResultInput]
+
+    @model_validator(mode="before")
+    def set_golfer_ids(cls, values):  # TODO: Remove with deprecated field
+        if "golfer_ids" in values:
+            if "golfer_id" in values:
+                raise ValueError("Cannot provide both golfer_id and golfer_ids")
+            return values
+        if "golfer_id" not in values:
+            raise ValueError("Must provide either golfer_id or golfer_ids")
+        values["golfer_ids"] = [values["golfer_id"]]
+        return values
