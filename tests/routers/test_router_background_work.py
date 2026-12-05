@@ -87,8 +87,8 @@ def test_initialize_schedule_unknown_flight(client_admin):
         "/flights/initialize-schedule", json={"flight_id": 99999}
     )
 
-    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-    assert response.json()["detail"] == "Unable to find flight with id=99999"
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": "Unable to find flight with id=99999"}
 
 
 def test_initialize_schedule_requires_login(flight_id: int, client_unauthorized):

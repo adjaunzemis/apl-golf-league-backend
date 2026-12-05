@@ -4,6 +4,7 @@ from http import HTTPStatus
 from fastapi import APIRouter, Depends, Path, Query, status
 from fastapi.exceptions import HTTPException
 from loguru import logger
+from pydantic import field_validator
 from sqlmodel import Session
 
 from app.database import flights as db_flights
@@ -201,11 +202,32 @@ def move_team(
     return flights_service.move_team(session, request.team_id, request.flight_id)
 
 
+def parse_bye_weeks_by_team(value: str) -> dict[int, int]:
+    """Parses a JSON object of team id -> requested bye week, e.g. '{"12": 3}'."""
+    try:
+        requests = json.loads(value)
+        if not isinstance(requests, dict):
+            raise ValueError
+        return {int(team): int(week) for team, week in requests.items()}
+    except (ValueError, TypeError) as e:
+        raise ValueError(
+            "bye_weeks_by_team must be a JSON object of team id to week number, "
+            'e.g. {"12": 3}'
+        ) from e
+
+
 class InitializeScheduleRequest(APLGLBaseModel):
     flight_id: int
     bye_weeks_by_team: str | None = None
     dry_run: bool = False
     force: bool = False
+
+    @field_validator("bye_weeks_by_team")
+    @classmethod
+    def check_bye_weeks_by_team(cls, value: str | None) -> str | None:
+        if value is not None:
+            parse_bye_weeks_by_team(value)
+        return value
 
 
 @router.post("/initialize-schedule", response_model=list[list[int | None]])
@@ -220,28 +242,20 @@ def initialize_schedule(
             detail="User not authorized to initialize flight schedules",
         )
 
-    if request.bye_weeks_by_team is None:
-        bye_week_requests = None
-    else:
-        bye_week_requests = {
-            int(team): int(week)
-            for team, week in json.loads(request.bye_weeks_by_team).items()
-        }
+    bye_week_requests = (
+        None
+        if request.bye_weeks_by_team is None
+        else parse_bye_weeks_by_team(request.bye_weeks_by_team)
+    )
 
     logger.info(
         f"Initializing matches {'(dry-run)' if request.dry_run else ''} for flight id={request.flight_id}"
     )
 
-    try:
-        return flights_service.initialize_schedule(
-            session,
-            flight_id=request.flight_id,
-            bye_weeks_by_team=bye_week_requests,
-            dry_run=request.dry_run,
-            force=request.force,
-        )
-    except Exception as e:
-        # Every error, including the caller's, becomes a 500 (#369)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"{e}"
-        ) from e
+    return flights_service.initialize_schedule(
+        session,
+        flight_id=request.flight_id,
+        bye_weeks_by_team=bye_week_requests,
+        dry_run=request.dry_run,
+        force=request.force,
+    )
