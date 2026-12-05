@@ -239,10 +239,6 @@ def test_delete_tournament_commits(
 # --- Tournament rounds ---------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="A tournament round without golfers fails with UnboundLocalError #371",
-)
 def test_post_tournament_round_without_golfers(
     league: League, session: Session, client: TestClient
 ):
@@ -266,6 +262,10 @@ def test_post_tournament_round_without_golfers(
         },
     )
     assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {
+        "detail": f"Round for team (id={league.tournament_team_id}) has no golfers"
+    }
+    session.rollback()
     assert len(session.exec(select(Round)).all()) == rounds_before
 
 

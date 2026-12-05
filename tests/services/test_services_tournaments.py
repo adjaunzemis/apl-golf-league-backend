@@ -3,7 +3,12 @@ from datetime import datetime, timezone
 import pytest
 from sqlmodel import Session, select
 
-from app.exceptions import NotAcceptableError, NotFoundError
+from app.exceptions import (
+    ConflictError,
+    NotAcceptableError,
+    NotFoundError,
+    ValidationError,
+)
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.hole import Hole
 from app.models.round import HoleResultInput, Round, RoundInput
@@ -31,6 +36,18 @@ def rounds_input(
         date_played=datetime(2024, 7, 1, tzinfo=timezone.utc),
         rounds=[RoundInput(**round_input)],
     )
+
+
+def add_golfer(session: Session, name: str = "Partner") -> int:
+    golfer = Golfer(name=name, affiliation=GolferAffiliation.APL_EMPLOYEE)
+    session.add(golfer)
+    session.commit()
+    return golfer.id
+
+
+def round_count(session: Session) -> int:
+    session.rollback()
+    return len(session.exec(select(Round)).all())
 
 
 # --- Tournaments ---------------------------------------------------------------
@@ -78,6 +95,94 @@ def test_post_rounds_commits(league: League, session: Session):
 def test_post_rounds_skips_existing(league: League, session: Session):
     data = rounds_input(session, league, tee_id=league.ladies_tee_id)
     assert tournaments_service.post_rounds(session, data) == []
+
+
+def test_post_rounds_same_golfers_on_another_tee(league: League, session: Session):
+    # The tournament golfer's existing round is on the ladies tee
+    (summary,) = tournaments_service.post_rounds(
+        session, rounds_input(session, league, tee_id=league.mens_tee_id)
+    )
+    assert summary.golfer_name == "Tournament Golfer"
+
+
+def test_post_rounds_golfer_in_another_round_on_tee(league: League, session: Session):
+    partner_id = add_golfer(session)
+    rounds_before = round_count(session)
+    data = rounds_input(
+        session,
+        league,
+        tee_id=league.ladies_tee_id,
+        golfer_ids=[partner_id, league.tournament_golfer_id],
+    )
+    with pytest.raises(
+        ConflictError,
+        match="Golfer 'Tournament Golfer' already has a different round on this tee "
+        "in tournament 'Test Tournament \\(2024\\)'",
+    ):
+        tournaments_service.post_rounds(session, data)
+    assert round_count(session) == rounds_before
+
+
+def test_post_rounds_group_already_posted(league: League, session: Session):
+    partner_id = add_golfer(session)
+    data = rounds_input(
+        session, league, golfer_ids=[league.tournament_golfer_id, partner_id]
+    )
+    summaries = tournaments_service.post_rounds(session, data)
+    assert {s.golfer_name for s in summaries} == {"Tournament Golfer", "Partner"}
+    rounds_after_first = round_count(session)
+
+    # The same group, listed in another order, is skipped
+    data.rounds[0].golfer_ids.reverse()
+    assert tournaments_service.post_rounds(session, data) == []
+    assert round_count(session) == rounds_after_first
+
+    # A subset of the group is a different round
+    with pytest.raises(ConflictError, match="'Tournament Golfer' already has"):
+        tournaments_service.post_rounds(session, rounds_input(session, league))
+
+
+def test_post_rounds_golfer_in_two_rounds_of_one_request(
+    league: League, session: Session
+):
+    partner_id = add_golfer(session)
+    data = rounds_input(session, league)
+    data.rounds.append(
+        data.rounds[0].model_copy(
+            update={"golfer_ids": [league.tournament_golfer_id, partner_id]}
+        )
+    )
+    rounds_before = round_count(session)
+    with pytest.raises(ConflictError, match="'Tournament Golfer' already has"):
+        tournaments_service.post_rounds(session, data)
+    assert round_count(session) == rounds_before
+
+
+def test_post_rounds_same_round_twice_in_one_request(league: League, session: Session):
+    data = rounds_input(session, league)
+    data.rounds.append(data.rounds[0].model_copy())
+    summaries = tournaments_service.post_rounds(session, data)
+    assert len(summaries) == 1
+
+
+@pytest.mark.parametrize(
+    "golfer_ids, detail",
+    [([], "has no golfers"), (None, "lists a golfer more than once")],
+)
+def test_post_rounds_invalid_golfers(
+    league: League, session: Session, golfer_ids: list[int] | None, detail: str
+):
+    if golfer_ids is None:
+        golfer_ids = [league.tournament_golfer_id] * 2
+    rounds_before = round_count(session)
+    with pytest.raises(
+        ValidationError,
+        match=f"Round for team \\(id={league.tournament_team_id}\\) {detail}",
+    ):
+        tournaments_service.post_rounds(
+            session, rounds_input(session, league, golfer_ids=golfer_ids)
+        )
+    assert round_count(session) == rounds_before
 
 
 def test_post_rounds_locked(league: League, session: Session):

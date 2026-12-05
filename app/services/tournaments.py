@@ -11,8 +11,14 @@ from app.database import rounds as db_rounds
 from app.database import teams as db_teams
 from app.database import tournaments as db_tournaments
 from app.database.handicaps import get_handicap_system_for_year
-from app.exceptions import NotAcceptableError, NotFoundError
+from app.exceptions import (
+    ConflictError,
+    NotAcceptableError,
+    NotFoundError,
+    ValidationError,
+)
 from app.models.composite import TournamentData
+from app.models.golfer import Golfer
 from app.models.hole_result import HoleResult
 from app.models.round import Round, RoundSummary, RoundType, ScoringType
 from app.models.tournament import (
@@ -95,10 +101,13 @@ def post_rounds(
 ) -> list[RoundSummary]:
     """Saves the tournament's new rounds with their hole results.
 
-    A round the team already has (same golfer and tee) is skipped. All rounds
-    are committed together, so a missing record leaves nothing behind. Raises
-    NotFoundError for a missing record and NotAcceptableError if the tournament is
-    locked.
+    A golfer plays in one round (group) per tee in a tournament. A round whose
+    golfers already have exactly that round on the tee is skipped, so posting
+    again changes nothing; one that puts a golfer in a second round on the tee
+    raises ConflictError. All rounds are committed together, so an error leaves
+    nothing behind. Raises NotFoundError for a missing record, ValidationError
+    for a round without golfers or listing one twice, and NotAcceptableError if
+    the tournament is locked.
     """
     ahs = APLHandicapSystem()
     tournament_db = db_tournaments.get_by_id(session, tournament_input.tournament_id)
@@ -113,6 +122,15 @@ def post_rounds(
 
     round_ids = []
     for round_input in tournament_input.rounds:
+        if not round_input.golfer_ids:
+            raise ValidationError(
+                f"Round for team (id={round_input.team_id}) has no golfers"
+            )
+        if len(set(round_input.golfer_ids)) != len(round_input.golfer_ids):
+            raise ValidationError(
+                f"Round for team (id={round_input.team_id}) lists a golfer more "
+                "than once"
+            )
         golfers_db = []
         for golfer_id in round_input.golfer_ids:
             golfer_db = db_golfers.get_by_id(session, golfer_id)
@@ -125,15 +143,7 @@ def post_rounds(
         tee_db = db_courses.get_tee(session, round_input.tee_id)
         if not tee_db:
             raise NotFoundError(f"Tee (id={round_input.tee_id}) not found")
-        tournament_rounds_db = db_rounds.find_tournament_rounds(
-            session,
-            tournament_id=tournament_db.id,
-            team_id=team_db.id,
-            # Only the last golfer is checked, and none fails (#371)
-            golfer_id=golfer_db.id,
-            tee_id=tee_db.id,
-        )
-        if tournament_rounds_db:
+        if _round_already_posted(session, tournament_db, tee_db.id, golfers_db):
             continue
 
         round_db = db_rounds.create_round(
@@ -224,6 +234,35 @@ def compute_team_handicap_scramble(handicaps: list[int]) -> int:
         ]
 
     return round(0.25 * hcp_a + 0.20 * hcp_b + 0.15 * hcp_c + 0.10 * hcp_d)
+
+
+def _round_already_posted(
+    session: Session, tournament_db: Tournament, tee_id: int, golfers_db: list[Golfer]
+) -> bool:
+    """Whether a round on the tee with exactly these golfers already exists.
+
+    Raises ConflictError if any of them is in a different round on the tee.
+    """
+    golfer_ids = {golfer_db.id for golfer_db in golfers_db}
+    golfers_by_round: dict[int, set[int]] = {}
+    for link in db_rounds.get_tournament_round_golfer_links(
+        session, tournament_db.id, tee_id, list(golfer_ids)
+    ):
+        golfers_by_round.setdefault(link.round_id, set()).add(link.golfer_id)
+    if not golfers_by_round:
+        return False
+    if golfer_ids in golfers_by_round.values():
+        return True
+
+    golfer_db = next(
+        golfer_db
+        for golfer_db in golfers_db
+        if any(golfer_db.id in golfers for golfers in golfers_by_round.values())
+    )
+    raise ConflictError(
+        f"Golfer '{golfer_db.name}' already has a different round on this tee in "
+        f"tournament '{tournament_db.name} ({tournament_db.year})'"
+    )
 
 
 def compile_tournament_handicaps(

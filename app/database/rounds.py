@@ -471,26 +471,24 @@ def get_round_summaries(
     return round_summaries
 
 
-def find_tournament_rounds(
-    session: Session, tournament_id: int, team_id: int, golfer_id: int, tee_id: int
-) -> list[Round]:
-    """Rounds already recorded in a tournament for a team's golfer on a tee."""
+def get_tournament_round_golfer_links(
+    session: Session, tournament_id: int, tee_id: int, golfer_ids: list[int]
+) -> list[RoundGolferLink]:
+    """The golfer links of the tournament's rounds on a tee that include any of
+    the given golfers: every golfer of each such round, not only those given."""
+    round_ids = (
+        select(RoundGolferLink.round_id)
+        .join(Round, onclause=Round.id == RoundGolferLink.round_id)
+        .join(TournamentRoundLink, onclause=TournamentRoundLink.round_id == Round.id)
+        .where(TournamentRoundLink.tournament_id == tournament_id)
+        .where(Round.tee_id == tee_id)
+        .where(RoundGolferLink.golfer_id.in_(golfer_ids))
+    )
     return list(
         session.exec(
-            select(Round)
-            .join(
-                TournamentRoundLink, onclause=TournamentRoundLink.round_id == Round.id
-            )
-            .join(
-                TournamentTeamLink,
-                onclause=TournamentTeamLink.tournament_id
-                == TournamentRoundLink.tournament_id,
-            )
-            .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
-            .where(TournamentRoundLink.tournament_id == tournament_id)
-            .where(TournamentTeamLink.team_id == team_id)
-            .where(RoundGolferLink.golfer_id == golfer_id)
-            .where(Round.tee_id == tee_id)
+            select(RoundGolferLink)
+            .where(RoundGolferLink.round_id.in_(round_ids))
+            .order_by(RoundGolferLink.round_id, RoundGolferLink.golfer_id)
         ).all()
     )
 

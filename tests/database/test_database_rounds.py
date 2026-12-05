@@ -6,6 +6,7 @@ from sqlmodel import Session
 
 from app.database import courses as db_courses
 from app.database import rounds as db_rounds
+from app.models.golfer import Golfer, GolferAffiliation
 from app.models.hole_result import HoleResult, HoleResultCreate, HoleResultUpdate
 from app.models.match_round_link import MatchRoundLink
 from app.models.round import Round, RoundType, RoundUpdate, ScoringType
@@ -176,20 +177,35 @@ def test_get_rounds_for_tournament(session: Session, league: League):
     assert db_rounds.get_rounds_for_tournament(session, tournament_id=99999) == []
 
 
-def test_find_tournament_rounds(session: Session, league: League):
-    kwargs = dict(
-        tournament_id=league.tournament_id,
-        team_id=league.tournament_team_id,
-        golfer_id=league.tournament_golfer_id,
+def test_get_tournament_round_golfer_links(session: Session, league: League):
+    partner = Golfer(name="Partner", affiliation=GolferAffiliation.APL_EMPLOYEE)
+    session.add(partner)
+    session.flush()
+    db_rounds.add_round_golfer(
+        session, league.tournament_round_id, partner.id, playing_handicap=None
     )
-    found = db_rounds.find_tournament_rounds(
-        session, tee_id=league.ladies_tee_id, **kwargs
+
+    def golfers(tee_id: int, golfer_ids: list[int], tournament_id: int):
+        links = db_rounds.get_tournament_round_golfer_links(
+            session, tournament_id=tournament_id, tee_id=tee_id, golfer_ids=golfer_ids
+        )
+        return [(link.round_id, link.golfer_id) for link in links]
+
+    # Every golfer of a matching round, not only the one asked about
+    assert golfers(
+        league.ladies_tee_id, [league.tournament_golfer_id], league.tournament_id
+    ) == sorted(
+        [
+            (league.tournament_round_id, league.tournament_golfer_id),
+            (league.tournament_round_id, partner.id),
+        ]
     )
-    assert [r.id for r in found] == [league.tournament_round_id]
+    assert golfers(league.mens_tee_id, [partner.id], league.tournament_id) == []
     assert (
-        db_rounds.find_tournament_rounds(session, tee_id=league.mens_tee_id, **kwargs)
+        golfers(league.ladies_tee_id, [league.home_golfer_id], league.tournament_id)
         == []
     )
+    assert golfers(league.ladies_tee_id, [partner.id], 99999) == []
 
 
 def test_create_tournament_round_records(session: Session, league: League):
