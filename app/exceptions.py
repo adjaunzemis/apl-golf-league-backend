@@ -37,3 +37,14 @@ class ConflictError(AppError):
     """The request conflicts with existing data, e.g. a duplicate name (409)."""
 
     status_code = 409
+
+
+class NotAcceptableError(AppError):
+    """The record's state doesn't allow the change (406), e.g. a locked
+    tournament or a match whose rounds were already submitted.
+
+    406 is kept from the original endpoints for API compatibility; 409 would
+    fit better.
+    """
+
+    status_code = 406

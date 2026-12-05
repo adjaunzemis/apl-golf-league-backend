@@ -1,36 +1,196 @@
+"""Tournament rules: saving tournaments, posting rounds, and handicaps."""
+
 from datetime import datetime, timezone
 
 from loguru import logger
 from sqlmodel import Session
 
 from app.database import courses as db_courses
+from app.database import golfers as db_golfers
+from app.database import rounds as db_rounds
+from app.database import teams as db_teams
 from app.database import tournaments as db_tournaments
 from app.database.handicaps import get_handicap_system_for_year
-from app.models.base import APLGLBaseModel
+from app.exceptions import NotAcceptableError, NotFoundError
+from app.models.composite import TournamentData
+from app.models.hole_result import HoleResult
+from app.models.round import Round, RoundSummary, RoundType, ScoringType
+from app.models.tournament import (
+    Tournament,
+    TournamentCreate,
+    TournamentGolferHandicapData,
+    TournamentInput,
+    TournamentTeamHandicapData,
+)
 from app.tasks.handicaps import get_handicap_index_data
+from app.utilities.apl_handicap_system import APLHandicapSystem
 
 
-class TournamentGolferHandicapData(APLGLBaseModel):
-    team: str
-    golfer: str
-    handicap_index: float | None
-    division: str
-    front_tee: str
-    front_par: int
-    front_rating: float
-    front_slope: float
-    front_course_handicap: float
-    back_tee: str
-    back_par: int
-    back_rating: float
-    back_slope: float
-    back_course_handicap: float
-    tournament_course_handicap: int
+def get_tournament_data(session: Session, tournament_id: int) -> TournamentData:
+    """The tournament with its divisions, and its teams with their rounds.
+
+    Raises NotFoundError if the tournament doesn't exist.
+    """
+    tournaments = db_tournaments.get_tournaments(
+        session=session, tournament_ids=(tournament_id,)
+    )
+    if not tournaments:
+        raise NotFoundError("Tournament not found")
+    tournament_data = tournaments[0]
+    tournament_data.divisions = db_tournaments.get_divisions_in_tournaments(
+        session=session, tournament_ids=(tournament_id,)
+    )
+    tournament_data.teams = db_tournaments.get_teams_in_tournaments(
+        session=session, tournament_ids=(tournament_id,)
+    )
+    round_data = db_rounds.get_rounds_for_tournament(
+        session=session, tournament_id=tournament_id
+    )
+    for team in tournament_data.teams:
+        team.rounds = [round for round in round_data if round.team_id == team.id]
+    return tournament_data
 
 
-class TournamentTeamHandicapData(APLGLBaseModel):
-    team: str
-    tournament_team_handicap: int
+def create_tournament(
+    session: Session, tournament_data: TournamentCreate
+) -> Tournament:
+    """Saves a new tournament with its divisions."""
+    # TODO: Validate tournament data (e.g. division tees against tournament course tees)
+    return _save_tournament(session, tournament_data)
+
+
+def update_tournament(
+    session: Session, tournament_id: int, tournament_data: TournamentCreate
+) -> Tournament:
+    """Saves changes to a tournament and its divisions.
+
+    Raises NotFoundError if the tournament, or a division referenced by id,
+    doesn't exist; nothing is saved then.
+    """
+    if db_tournaments.get_by_id(session, tournament_id) is None:
+        raise NotFoundError("Tournament not found")
+    # TODO: Validate tournament data (e.g. division tees against tournament course tees)
+    return _save_tournament(session, tournament_data)
+
+
+def delete_tournament(session: Session, tournament_id: int) -> None:
+    """Raises NotFoundError if the tournament doesn't exist."""
+    if db_tournaments.delete_tournament(session, tournament_id) is None:
+        raise NotFoundError("Tournament not found")
+    session.commit()
+
+
+def _save_tournament(session: Session, tournament_data: TournamentCreate) -> Tournament:
+    """Commits once: if a division is missing, the upsert raises NotFoundError
+    before the commit and nothing is saved."""
+    tournament_db = db_tournaments.upsert_tournament(session, tournament_data)
+    session.commit()
+    session.refresh(tournament_db)
+    return tournament_db
+
+
+def post_rounds(
+    session: Session, tournament_input: TournamentInput
+) -> list[RoundSummary]:
+    """Saves the tournament's new rounds with their hole results.
+
+    A round the team already has (same golfer and tee) is skipped. All rounds
+    are committed together, so a missing record leaves nothing behind. Raises
+    NotFoundError for a missing record and NotAcceptableError if the tournament is
+    locked.
+    """
+    ahs = APLHandicapSystem()
+    tournament_db = db_tournaments.get_by_id(session, tournament_input.tournament_id)
+    if not tournament_db:
+        raise NotFoundError(
+            f"Tournament (id={tournament_input.tournament_id}) not found"
+        )
+    if tournament_db.locked:
+        raise NotAcceptableError(
+            f"Tournament '{tournament_db.name} ({tournament_db.year})' is locked"
+        )
+
+    round_ids = []
+    for round_input in tournament_input.rounds:
+        golfers_db = []
+        for golfer_id in round_input.golfer_ids:
+            golfer_db = db_golfers.get_by_id(session, golfer_id)
+            if not golfer_db:
+                raise NotFoundError(f"Golfer (id={golfer_id}) not found")
+            golfers_db.append(golfer_db)
+        team_db = db_teams.get_by_id(session, round_input.team_id)
+        if not team_db:
+            raise NotFoundError(f"Team (id={round_input.team_id}) not found")
+        tee_db = db_courses.get_tee(session, round_input.tee_id)
+        if not tee_db:
+            raise NotFoundError(f"Tee (id={round_input.tee_id}) not found")
+        tournament_rounds_db = db_rounds.find_tournament_rounds(
+            session,
+            tournament_id=tournament_db.id,
+            team_id=team_db.id,
+            # Only the last golfer is checked, and none fails (#371)
+            golfer_id=golfer_db.id,
+            tee_id=tee_db.id,
+        )
+        if tournament_rounds_db:
+            continue
+
+        round_db = db_rounds.create_round(
+            session,
+            Round(
+                tee_id=tee_db.id,
+                type=RoundType.TOURNAMENT,
+                scoring_type=(
+                    ScoringType.INDIVIDUAL
+                    if tournament_db.individual
+                    else ScoringType.GROUP
+                ),
+                date_played=tournament_input.date_played,
+                date_updated=datetime.now(timezone.utc),
+            ),
+        )
+        round_ids.append(round_db.id)
+
+        db_rounds.add_round_to_tournament(session, tournament_db.id, round_db.id)
+
+        for golfer_db in golfers_db:
+            db_rounds.add_round_golfer(
+                session,
+                round_id=round_db.id,
+                golfer_id=golfer_db.id,
+                playing_handicap=round_input.golfer_playing_handicap,
+            )
+
+        for hole_result_input in round_input.holes:
+            hole_db = db_courses.get_hole(session, hole_result_input.hole_id)
+            if not hole_db:
+                raise NotFoundError(f"Hole (id={hole_result_input.hole_id}) not found")
+            handicap_strokes = ahs.compute_hole_handicap_strokes(
+                hole_db.stroke_index, round_input.golfer_playing_handicap
+            )
+            db_rounds.add_hole_result(
+                session,
+                HoleResult(
+                    round_id=round_db.id,
+                    hole_id=hole_result_input.hole_id,
+                    handicap_strokes=handicap_strokes,
+                    gross_score=hole_result_input.gross_score,
+                    adjusted_gross_score=ahs.compute_hole_adjusted_gross_score(
+                        par=hole_db.par,
+                        stroke_index=hole_db.stroke_index,
+                        score=hole_result_input.gross_score,
+                        course_handicap=round_input.golfer_playing_handicap,
+                    ),
+                    net_score=(hole_result_input.gross_score - handicap_strokes),
+                ),
+            )
+
+    session.commit()
+    # TODO: clean up implementation of response
+    return db_rounds.get_round_summaries(session=session, round_ids=round_ids)
+
+
+# --- Handicaps -------------------------------------------------------------------
 
 
 def compute_team_handicap_scramble(handicaps: list[int]) -> int:
@@ -73,7 +233,7 @@ def compile_tournament_handicaps(
     if tournament is None:
         err_msg = f"Cannot find tournament with id {tournament_id}"
         logger.error(err_msg)
-        raise ValueError(err_msg)
+        raise NotFoundError(err_msg)
     logger.info(
         f"Compiling tournament handicap data for '{tournament.name}' ({tournament.year})"
     )

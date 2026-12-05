@@ -3,7 +3,6 @@ from http import HTTPStatus
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.exceptions import HTTPException
-from pydantic import model_validator
 from sqlmodel import Session
 
 from app.database import courses as db_courses
@@ -25,39 +24,12 @@ from app.models.match import (
     MatchValidationResponse,
 )
 from app.models.responses import OkResponse
-from app.models.round import Round, RoundType, ScoringType
+from app.models.round import Round, RoundInput, RoundType, ScoringType
 from app.models.user import User
 from app.utilities import scoring
 from app.utilities.apl_handicap_system import APLHandicapSystem
 
 router = APIRouter(prefix="/matches", tags=["Matches"])
-
-
-class HoleResultInput(APLGLBaseModel):
-    hole_id: int
-    gross_score: int
-
-
-class RoundInput(APLGLBaseModel):
-    team_id: int
-    golfer_id: int | None = None  # TODO: Remove, deprecated
-    golfer_ids: list[int]
-    golfer_playing_handicap: int
-    course_id: int
-    track_id: int
-    tee_id: int
-    holes: list[HoleResultInput]
-
-    @model_validator(mode="before")
-    def set_golfer_ids(cls, values):  # TODO: Remove with deprecated field
-        if "golfer_ids" in values:
-            if "golfer_id" in values:
-                raise ValueError("Cannot provide both golfer_id and golfer_ids")
-            return values
-        if "golfer_id" not in values:
-            raise ValueError("Must provide either golfer_id or golfer_ids")
-        values["golfer_ids"] = [values["golfer_id"]]
-        return values
 
 
 class MatchInput(APLGLBaseModel):
