@@ -1,12 +1,14 @@
 from datetime import datetime, timezone
 
 import pytest
+from loguru import logger
 from sqlmodel import Session, select
 
 from app.exceptions import NotAcceptableError, NotFoundError
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.hole import Hole
 from app.models.round import HoleResultInput, Round, RoundInput
+from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.models.tournament import Tournament, TournamentCreate, TournamentInput
 from app.services import tournaments as tournaments_service
@@ -115,20 +117,15 @@ def test_post_rounds_missing_record_saves_nothing(
 # --- Handicaps -----------------------------------------------------------------
 
 
-def test_compile_handicaps_individual(league: League, session: Session):
-    golfers, teams = tournaments_service.compile_tournament_handicaps(
-        session=session, tournament_id=league.tournament_id
-    )
-    (golfer,) = golfers
-    assert (golfer.team, golfer.golfer, golfer.division) == (
-        "Tee Party",
-        "Tournament Golfer",
-        "Forward",
-    )
-    assert teams == []
+@pytest.fixture
+def log_messages():
+    messages: list[str] = []
+    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
+    yield messages
+    logger.remove(handler_id)
 
 
-def test_compile_handicaps_scramble_team(league: League, session: Session):
+def add_scramble_partner(league: League, session: Session) -> None:
     tournament = session.get(Tournament, league.tournament_id)
     tournament.scramble = True
     partner = Golfer(name="Partner", affiliation=GolferAffiliation.APL_EMPLOYEE)
@@ -144,6 +141,23 @@ def test_compile_handicaps_scramble_team(league: League, session: Session):
     )
     session.commit()
 
+
+def test_compile_handicaps_individual(league: League, session: Session):
+    golfers, teams = tournaments_service.compile_tournament_handicaps(
+        session=session, tournament_id=league.tournament_id
+    )
+    (golfer,) = golfers
+    assert (golfer.team, golfer.golfer, golfer.division) == (
+        "Tee Party",
+        "Tournament Golfer",
+        "Forward",
+    )
+    assert teams == []
+
+
+def test_compile_handicaps_scramble_team(league: League, session: Session):
+    add_scramble_partner(league, session)
+
     golfers, teams = tournaments_service.compile_tournament_handicaps(
         session=session, tournament_id=league.tournament_id
     )
@@ -155,6 +169,42 @@ def test_compile_handicaps_scramble_team(league: League, session: Session):
             [g.tournament_course_handicap for g in golfers]
         )
     )
+
+
+def test_compile_handicaps_logs_whole_messages(
+    league: League, session: Session, log_messages: list[str]
+):
+    add_scramble_partner(league, session)
+    golfers, teams = tournaments_service.compile_tournament_handicaps(
+        session=session, tournament_id=league.tournament_id
+    )
+
+    golfer = golfers[0]
+    (golfer_line,) = [
+        m for m in log_messages if m.startswith(f"{golfer.team}: {golfer.golfer} (")
+    ]
+    assert "Front: " in golfer_line
+    assert "Back: " in golfer_line
+    assert golfer_line.endswith(
+        f"Course Handicap = {golfer.tournament_course_handicap}"
+    )
+
+    (team,) = teams
+    (team_line,) = [m for m in log_messages if m.startswith(f"{team.team}: [")]
+    assert team_line.endswith(f"-> {team.tournament_team_handicap}")
+
+
+def test_compile_handicaps_logs_names_with_braces(league: League, session: Session):
+    add_scramble_partner(league, session)
+    team = session.get(Team, league.tournament_team_id)
+    team.name = "Team {x}"
+    session.add(team)
+    session.commit()
+
+    golfers, teams = tournaments_service.compile_tournament_handicaps(
+        session=session, tournament_id=league.tournament_id
+    )
+    assert teams[0].team == "Team {x}"
 
 
 def test_compile_handicaps_unknown_tournament(session: Session):
