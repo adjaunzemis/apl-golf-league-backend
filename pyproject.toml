@@ -21,7 +21,7 @@ dependencies = [
     "pydantic==2.14.4",
     "python-multipart>=0.0.31,<1.0.0",
     "rapidfuzz>=3.14.3",
-    "sqlalchemy==2.1.9",
+    "sqlalchemy==2.1.10",
     "sqlmodel==0.0.50",
     "uvicorn>=0.15.0,<1.0.0",
     "psycopg[binary]>=3.3,<4",
