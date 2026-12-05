@@ -2,8 +2,8 @@
 
 Keeps database access in the repository layer (app/database).
 
-Routers, tasks, utilities and models must not query or write the database
-themselves. They may only manage the transaction with session.commit(),
+Routers, services, tasks, utilities and models must not query or write the
+database themselves. They may only manage the transaction with session.commit(),
 session.refresh() and session.rollback(). See AGENTS.md and #301.
 
 Keeps blocking database work off the event loop. See #325.
@@ -20,7 +20,13 @@ from fastapi.routing import APIRoute
 from app.api import app
 
 ROOT = Path(__file__).resolve().parents[1]
-CHECKED_PACKAGES = ["app/routers", "app/tasks", "app/utilities", "app/models"]
+CHECKED_PACKAGES = [
+    "app/routers",
+    "app/services",
+    "app/tasks",
+    "app/utilities",
+    "app/models",
+]
 
 # Session methods that read or write data (commit/refresh/rollback are allowed)
 DATA_ACCESS_METHODS = {
@@ -94,6 +100,39 @@ def test_checked_packages_exist():
 )
 def test_find_violations(source: str, expected: list[str]):
     assert [v.split(": ", 1)[1] for v in find_violations(source)] == expected
+
+
+def imported_modules(source: str) -> set[str]:
+    modules = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules.add(node.module)
+    return modules
+
+
+SERVICE_FILES = sorted((ROOT / "app/services").glob("*.py"))
+
+
+@pytest.mark.parametrize(
+    "path", SERVICE_FILES, ids=lambda p: p.relative_to(ROOT).as_posix()
+)
+def test_services_are_independent_of_fastapi(path: Path):
+    """Services raise app.exceptions errors, not HTTPException (#302)."""
+    web_modules = {
+        module
+        for module in imported_modules(path.read_text(encoding="utf8"))
+        if module.split(".")[0] in {"fastapi", "starlette"}
+    }
+    assert web_modules == set(), (
+        f"{path.relative_to(ROOT).as_posix()} imports {sorted(web_modules)}"
+    )
+
+
+def test_imported_modules():
+    source = "import fastapi\nfrom fastapi.exceptions import HTTPException\nimport re"
+    assert imported_modules(source) == {"fastapi", "fastapi.exceptions", "re"}
 
 
 # --- Event loop (#325) -----------------------------------------------------------
