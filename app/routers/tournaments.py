@@ -101,7 +101,7 @@ def delete_tournament(
     if not current_user.is_admin:
         raise HTTPException(
             status_code=HTTPStatus.UNAUTHORIZED,
-            detail="User not authorized to create tournaments",
+            detail="User not authorized to delete tournaments",
         )
 
     tournaments_service.delete_tournament(session, tournament_id)

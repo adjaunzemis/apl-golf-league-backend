@@ -210,10 +210,6 @@ def test_update_unknown(client_admin: TestClient, noun: str):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Deleting a tournament without permission says 'create' #370",
-)
 def test_delete_tournament_unauthorized_message(
     league: League, client_non_admin: TestClient
 ):
