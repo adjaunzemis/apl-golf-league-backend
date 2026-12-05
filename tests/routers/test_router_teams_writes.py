@@ -7,6 +7,7 @@ from sqlalchemy.exc import NoResultFound
 from sqlmodel import Session, select
 
 from app.api import app
+from app.models.flight import Flight
 from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.payment import (
@@ -436,9 +437,6 @@ def test_delete_team_returns_team(signup: dict, client_unauthorized, client_admi
     assert response.json() == {"id": team_id, "name": "New Team"}
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Reading a flight team without golfers fails with 500 #377"
-)
 def test_read_flight_team_without_golfers(
     league: League, session: Session, client_admin: TestClient
 ):
@@ -452,3 +450,4 @@ def test_read_flight_team_without_golfers(
     response = client.get(f"/teams/{team.id}")
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["golfers"] == []
+    assert response.json()["year"] == session.get(Flight, league.flight_id).year
