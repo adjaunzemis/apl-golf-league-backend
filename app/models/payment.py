@@ -171,3 +171,38 @@ class TournamentEntryFeePaymentUpdate(TournamentEntryFeePaymentBase):
 
 class TournamentEntryFeePaymentRead(TournamentEntryFeePaymentBase):
     id: int
+
+
+class LeagueDuesPaypalTransactionItem(APLGLBaseModel):
+    id: int | None = None
+    golfer_id: int
+    type: LeagueDuesType
+
+
+class LeagueDuesPaypalTransaction(APLGLBaseModel):
+    year: int
+    amount: float
+    description: str
+    items: list[LeagueDuesPaypalTransactionItem]
+    resource_id: str | None = None
+    update_time: str | None = None
+    payer_name: str | None = None
+    payer_email: str | None = None
+
+
+class TournamentEntryFeePaypalTransactionItem(APLGLBaseModel):
+    id: int | None = None
+    golfer_id: int
+    type: TournamentEntryFeeType
+
+
+class TournamentEntryFeePaypalTransaction(APLGLBaseModel):
+    year: int
+    tournament_id: int
+    amount: float
+    description: str
+    items: list[TournamentEntryFeePaypalTransactionItem]
+    resource_id: str | None = None
+    update_time: str | None = None
+    payer_name: str | None = None
+    payer_email: str | None = None
