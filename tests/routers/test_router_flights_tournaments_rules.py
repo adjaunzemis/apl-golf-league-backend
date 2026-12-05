@@ -115,8 +115,7 @@ def test_initialize_schedule_rejected(
 ):
     flight = add_flight(session, num_teams, weeks)
     response = initialize(client, flight.id, **options)
-    # Request errors come back as 500 (#369)
-    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert detail in response.json()["detail"]
     assert session.exec(select(Match)).all() == []
 
@@ -127,7 +126,7 @@ def test_initialize_schedule_bye_week_without_byes(
     flight = add_flight(session, 6)
     team_id = session.exec(select(FlightTeamLink.team_id)).first()
     response = initialize(client, flight.id, bye_weeks_by_team=f'{{"{team_id}": 1}}')
-    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert response.json()["detail"] == (
         f"Unable to meet requested bye week for team '{team_id}' - no byes on week '1'!"
     )
@@ -137,24 +136,26 @@ def test_initialize_schedule_existing_matches(session: Session, client: TestClie
     flight = add_flight(session, 5)
     initialize(client, flight.id)
     response = initialize(client, flight.id)
-    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+    assert response.status_code == status.HTTP_409_CONFLICT
     assert response.json()["detail"] == (
         f"Matches already exist for flight: 'Scheduled (2024)' (id={flight.id})"
     )
 
 
-@pytest.mark.xfail(
-    strict=True, reason="initialize-schedule returns 500 for request errors #369"
-)
 @pytest.mark.parametrize(
-    "num_teams, expected",
-    [(4, status.HTTP_400_BAD_REQUEST), (None, status.HTTP_404_NOT_FOUND)],
+    "bye_weeks_by_team",
+    ["not json", "[1, 2]", '{"one": 1}', '{"1": "first"}', '{"1": null}'],
 )
-def test_initialize_schedule_request_errors_are_4xx(
-    session: Session, client: TestClient, num_teams: int | None, expected: int
+def test_initialize_schedule_invalid_bye_weeks(
+    session: Session, client: TestClient, bye_weeks_by_team: str
 ):
-    flight_id = add_flight(session, num_teams).id if num_teams else 99999
-    assert initialize(client, flight_id).status_code == expected
+    flight = add_flight(session, 5)
+    response = initialize(client, flight.id, bye_weeks_by_team=bye_weeks_by_team)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    (error,) = response.json()["detail"]
+    assert error["loc"] == ["body", "bye_weeks_by_team"]
+    assert "must be a JSON object of team id to week number" in error["msg"]
+    assert session.exec(select(Match)).all() == []
 
 
 # --- Flight and tournament reads and writes -------------------------------------
