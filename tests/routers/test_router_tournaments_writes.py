@@ -6,11 +6,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from app.api import app
+from app.dependencies import get_current_user, get_sql_db_session
+from app.models.golfer import Golfer, GolferAffiliation
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
 from app.models.round import Round
 from app.models.tournament import Tournament
 from app.models.tournament_round_link import TournamentRoundLink
+from app.models.user import User
 from tests.league_fixture import League
 
 
@@ -201,6 +205,68 @@ def test_post_tournament_rounds_skips_existing_round(
     response = client_admin.post("/tournaments/rounds", json=payload)
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == []
+
+
+def test_post_tournament_rounds_golfer_in_another_round(
+    league: League, session: Session, client_admin
+):
+    partner = Golfer(name="Partner", affiliation=GolferAffiliation.APL_EMPLOYEE)
+    session.add(partner)
+    session.commit()
+    payload = rounds_payload(
+        session,
+        league,
+        tee_id=league.ladies_tee_id,
+        golfer_ids=[league.tournament_golfer_id, partner.id],
+    )
+    response = client_admin.post("/tournaments/rounds", json=payload)
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.json()["detail"].startswith(
+        "Golfer 'Tournament Golfer' already has a different round on this tee"
+    )
+
+
+@pytest.fixture()
+def client_tournament_editor(session: Session):
+    app.dependency_overrides[get_sql_db_session] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: User(
+        username="editor", is_admin=False, edit_tournaments=True, disabled=False
+    )
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def test_post_tournament_rounds_as_tournament_editor(
+    league: League, session: Session, client_tournament_editor
+):
+    response = client_tournament_editor.post(
+        "/tournaments/rounds", json=rounds_payload(session, league)
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert len(response.json()) == 1
+
+
+def test_post_tournament_rounds_not_authorized(
+    league: League, session: Session, client_non_admin
+):
+    rounds_before = len(session.exec(select(Round)).all())
+    response = client_non_admin.post(
+        "/tournaments/rounds", json=rounds_payload(session, league)
+    )
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.json() == {
+        "detail": "User not authorized to post tournament rounds"
+    }
+    assert len(session.exec(select(Round)).all()) == rounds_before
+
+
+def test_post_tournament_rounds_requires_login(
+    league: League, session: Session, client_unauthorized
+):
+    response = client_unauthorized.post(
+        "/tournaments/rounds", json=rounds_payload(session, league)
+    )
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_update_tournament_saves_nothing_when_division_missing(

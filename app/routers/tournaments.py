@@ -115,7 +115,12 @@ def post_tournament_rounds(
     current_user: User = Depends(get_current_active_user),
     tournament_input: TournamentInput,
 ):
-    # TODO: Check user credentials (#371)
+    if not (current_user.is_admin or current_user.edit_tournaments):
+        raise HTTPException(
+            status_code=HTTPStatus.UNAUTHORIZED,
+            detail="User not authorized to post tournament rounds",
+        )
+
     return tournaments_service.post_rounds(session, tournament_input)
 
 
