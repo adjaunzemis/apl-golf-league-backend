@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import NoResultFound
 from sqlmodel import Session, select
 
+from app.api import app
 from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.payment import (
@@ -416,3 +417,38 @@ def test_create_flight_team_saves_nothing_on_error(
 
     session.rollback()
     assert session.exec(select(Team).where(Team.name == "Orphan")).all() == []
+
+
+# --- Pinned before moving team logic into a service (#302) ----------------------
+
+
+@pytest.mark.parametrize("method", ["get", "put", "delete"])
+def test_team_not_found_detail(signup: dict, client_admin: TestClient, method: str):
+    body = flight_team(signup) if method == "put" else None
+    response = client_admin.request(method, "/teams/99999", json=body)
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": "Team not found"}
+
+
+def test_delete_team_returns_team(signup: dict, client_unauthorized, client_admin):
+    team_id = client_unauthorized.post("/teams/", json=flight_team(signup)).json()["id"]
+    response = client_admin.delete(f"/teams/{team_id}")
+    assert response.json() == {"id": team_id, "name": "New Team"}
+
+
+@pytest.mark.xfail(
+    strict=True, reason="Reading a flight team without golfers fails with 500 #377"
+)
+def test_read_flight_team_without_golfers(
+    league: League, session: Session, client_admin: TestClient
+):
+    team = Team(name="Empty Team")
+    session.add(team)
+    session.flush()
+    session.add(FlightTeamLink(flight_id=league.flight_id, team_id=team.id))
+    session.commit()
+
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.get(f"/teams/{team.id}")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["golfers"] == []
