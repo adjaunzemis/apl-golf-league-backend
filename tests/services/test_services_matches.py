@@ -4,6 +4,7 @@ import pytest
 from sqlmodel import Session, select
 
 from app.exceptions import NotAcceptableError, NotFoundError, ValidationError
+from app.models.flight import Flight
 from app.models.hole import Hole
 from app.models.match import Match, MatchCreate, MatchInput, MatchUpdate
 from app.models.match_round_link import MatchRoundLink
@@ -162,6 +163,48 @@ def test_post_rounds_rejected(
         matches_service.post_rounds(
             session, match_input(session, league, open_match, **overrides)
         )
+
+
+def test_post_rounds_flight_not_the_matchs(
+    league: League, open_match: Match, session: Session
+):
+    other = Flight(
+        name="Other",
+        year=2024,
+        secretary="Sec",
+        signup_start_date=datetime(2024, 3, 1, tzinfo=timezone.utc),
+        signup_stop_date=datetime(2024, 4, 1, tzinfo=timezone.utc),
+        start_date=datetime(2024, 5, 1, tzinfo=timezone.utc),
+        weeks=18,
+    )
+    session.add(other)
+    session.commit()
+    with pytest.raises(
+        ValidationError,
+        match=rf"Match \(id={open_match.id}\) is not in flight \(id={other.id}\)",
+    ):
+        matches_service.post_rounds(
+            session, match_input(session, league, open_match, flight_id=other.id)
+        )
+    session.rollback()
+    assert round_links(session, open_match.id) == []
+
+
+def test_post_rounds_team_not_in_match(
+    league: League, open_match: Match, session: Session
+):
+    data = match_input(session, league, open_match)
+    data.rounds[1].team_id = league.tournament_team_id
+    with pytest.raises(
+        ValidationError,
+        match=rf"Team \(id={league.tournament_team_id}\) is not playing in match "
+        rf"\(id={open_match.id}\)",
+    ):
+        matches_service.post_rounds(session, data)
+    session.rollback()
+    session.expire_all()
+    assert round_links(session, open_match.id) == []
+    assert session.get(Match, open_match.id).home_score is None
 
 
 def test_post_rounds_already_submitted(league: League, session: Session):

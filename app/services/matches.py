@@ -69,8 +69,9 @@ def post_rounds(session: Session, match_input: MatchInput) -> MatchData:
     """Saves the match's rounds with their hole results, and the match score.
 
     Everything is committed together, so a missing record leaves nothing
-    behind. Raises NotFoundError for a missing record, and NotAcceptableError
-    if the week doesn't match or rounds were already submitted.
+    behind. Raises NotFoundError for a missing record, ValidationError if the
+    flight or a round's team isn't the match's, and NotAcceptableError if the
+    week doesn't match or rounds were already submitted.
     """
     ahs = APLHandicapSystem()
 
@@ -83,9 +84,12 @@ def post_rounds(session: Session, match_input: MatchInput) -> MatchData:
             f"(week={match_db.week})"
         )
 
-    # Only checked for existence; not that it's the match's flight (#374)
     if not db_flights.get_by_id(session, match_input.flight_id):
         raise NotFoundError(f"Flight (id={match_input.flight_id}) not found")
+    if match_input.flight_id != match_db.flight_id:
+        raise ValidationError(
+            f"Match (id={match_db.id}) is not in flight (id={match_input.flight_id})"
+        )
 
     if len(db_rounds.find_match_rounds(session, match_input.match_id)) > 0:
         raise NotAcceptableError(
@@ -103,6 +107,10 @@ def post_rounds(session: Session, match_input: MatchInput) -> MatchData:
         team_db = db_teams.get_by_id(session, round_input.team_id)
         if not team_db:
             raise NotFoundError(f"Team (id={round_input.team_id}) not found")
+        if team_db.id not in (match_db.home_team_id, match_db.away_team_id):
+            raise ValidationError(
+                f"Team (id={team_db.id}) is not playing in match (id={match_db.id})"
+            )
 
         tee_db = db_courses.get_tee(session, round_input.tee_id)
         if not tee_db:

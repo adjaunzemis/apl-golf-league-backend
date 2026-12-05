@@ -323,17 +323,18 @@ def test_post_match_rounds_locked_flight(
     assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Match rounds are accepted for a team that isn't in the match #374",
-)
 def test_post_match_rounds_team_not_in_match(
     league, open_match, session, client: TestClient
 ):
     payload = match_rounds_payload(
         session, league, open_match, team_id=league.tournament_team_id
     )
-    assert post_rounds(client, payload).status_code == status.HTTP_400_BAD_REQUEST
+    response = post_rounds(client, payload)
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {
+        "detail": f"Team (id={league.tournament_team_id}) is not playing in match "
+        f"(id={open_match.id})"
+    }
 
 
 @pytest.fixture()
