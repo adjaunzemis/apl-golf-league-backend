@@ -106,13 +106,15 @@ def post_match_rounds(
     current_user: User = Depends(get_current_active_user),
     match_input: MatchInput,
 ):
-    # TODO: Check user credentials
     if not (current_user.is_admin or current_user.edit_flights):
         raise HTTPException(
             status_code=HTTPStatus.UNAUTHORIZED,
             detail=f"User '{current_user.name}' not authorized to enter match scores",
         )
-    return matches_service.post_rounds(session, match_input)
+    # Admins may correct scores in a locked flight
+    return matches_service.post_rounds(
+        session, match_input, allow_locked_flight=bool(current_user.is_admin)
+    )
 
 
 # TODO: Add route to get hole-by-hole team handicaps

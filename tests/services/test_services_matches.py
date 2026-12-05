@@ -207,6 +207,23 @@ def test_post_rounds_team_not_in_match(
     assert session.get(Match, open_match.id).home_score is None
 
 
+def test_post_rounds_locked_flight(league: League, open_match: Match, session: Session):
+    flight = session.get(Flight, league.flight_id)
+    flight.locked = True
+    session.add(flight)
+    session.commit()
+
+    with pytest.raises(NotAcceptableError, match="is locked"):
+        matches_service.post_rounds(session, match_input(session, league, open_match))
+    session.rollback()
+    assert round_links(session, open_match.id) == []
+
+    data = matches_service.post_rounds(
+        session, match_input(session, league, open_match), allow_locked_flight=True
+    )
+    assert data.home_score == 7.0
+
+
 def test_post_rounds_already_submitted(league: League, session: Session):
     match = session.get(Match, league.match_id)
     with pytest.raises(NotAcceptableError, match="Rounds already submitted"):

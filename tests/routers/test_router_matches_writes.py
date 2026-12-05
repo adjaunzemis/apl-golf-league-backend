@@ -308,19 +308,40 @@ def test_post_match_rounds_scores_holes(league, open_match, session, client_admi
         assert result.adjusted_gross_score == hole.par + 3
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Match rounds can be posted to a locked flight #374"
-)
-def test_post_match_rounds_locked_flight(
-    league, open_match, session, client: TestClient
-):
-    flight = session.get(Flight, league.flight_id)
+def lock_flight(session: Session, flight_id: int) -> None:
+    flight = session.get(Flight, flight_id)
     flight.locked = True
     session.add(flight)
     session.commit()
 
-    response = post_rounds(client, match_rounds_payload(session, league, open_match))
+
+def test_post_match_rounds_locked_flight(
+    league, open_match, session, client_flight_editor
+):
+    lock_flight(session, league.flight_id)
+    response = post_rounds(
+        client_flight_editor, match_rounds_payload(session, league, open_match)
+    )
     assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
+    assert response.json() == {"detail": "Flight 'Test Flight (2024)' is locked"}
+    session.rollback()
+    assert (
+        session.exec(
+            select(MatchRoundLink).where(MatchRoundLink.match_id == open_match.id)
+        ).all()
+        == []
+    )
+
+
+def test_post_match_rounds_locked_flight_as_admin(
+    league, open_match, session, client_admin
+):
+    lock_flight(session, league.flight_id)
+    response = post_rounds(
+        client_admin, match_rounds_payload(session, league, open_match)
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["home_score"] == 7.0
 
 
 def test_post_match_rounds_team_not_in_match(

@@ -65,13 +65,16 @@ def delete_match(session: Session, match_id: int) -> None:
     # TODO: Delete related resources (match-round-links)
 
 
-def post_rounds(session: Session, match_input: MatchInput) -> MatchData:
+def post_rounds(
+    session: Session, match_input: MatchInput, *, allow_locked_flight: bool = False
+) -> MatchData:
     """Saves the match's rounds with their hole results, and the match score.
 
     Everything is committed together, so a missing record leaves nothing
     behind. Raises NotFoundError for a missing record, ValidationError if the
     flight or a round's team isn't the match's, and NotAcceptableError if the
-    week doesn't match or rounds were already submitted.
+    week doesn't match, rounds were already submitted, or the flight is locked
+    (unless allow_locked_flight, for an admin correcting scores).
     """
     ahs = APLHandicapSystem()
 
@@ -84,11 +87,16 @@ def post_rounds(session: Session, match_input: MatchInput) -> MatchData:
             f"(week={match_db.week})"
         )
 
-    if not db_flights.get_by_id(session, match_input.flight_id):
+    flight_db = db_flights.get_by_id(session, match_input.flight_id)
+    if not flight_db:
         raise NotFoundError(f"Flight (id={match_input.flight_id}) not found")
-    if match_input.flight_id != match_db.flight_id:
+    if flight_db.id != match_db.flight_id:
         raise ValidationError(
-            f"Match (id={match_db.id}) is not in flight (id={match_input.flight_id})"
+            f"Match (id={match_db.id}) is not in flight (id={flight_db.id})"
+        )
+    if flight_db.locked and not allow_locked_flight:
+        raise NotAcceptableError(
+            f"Flight '{flight_db.name} ({flight_db.year})' is locked"
         )
 
     if len(db_rounds.find_match_rounds(session, match_input.match_id)) > 0:
