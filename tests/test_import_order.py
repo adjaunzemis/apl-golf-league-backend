@@ -1,8 +1,8 @@
 """Each module must import on its own, whatever is imported first.
 
-app.database.golfers and app.tasks.handicaps depend on each other; the
-repository imports the task lazily to avoid a cycle (see #302). Importing
-each module first in a fresh interpreter catches a cycle coming back.
+app.database.golfers used to import app.tasks.handicaps lazily to avoid an
+import cycle; #302 removed the cycle. Importing each module first in a fresh
+interpreter catches a cycle coming back.
 """
 
 import subprocess
@@ -15,10 +15,12 @@ import pytest
     "module",
     [
         "app.database.golfers",
-        "app.tasks.handicaps",
-        "app.tasks.seasons",
+        "app.services.golfers",
+        "app.services.handicaps",
+        "app.services.seasons",
         "app.services.tournaments",
         "app.services.flights",
+        "app.services.rounds",
         "app.api",
     ],
 )

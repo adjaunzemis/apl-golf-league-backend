@@ -23,7 +23,7 @@ from app.models.tournament import (
     TournamentTeamHandicapData,
 )
 from app.services import rounds as rounds_service
-from app.tasks.handicaps import get_handicap_index_data
+from app.services.handicaps import get_handicap_index_data
 from app.utilities.apl_handicap_system import APLHandicapSystem
 
 

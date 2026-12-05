@@ -1,6 +1,6 @@
 import pytest
 from fastapi import status
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.models.season import Season
 
@@ -118,3 +118,32 @@ def test_delete_season_active(session_with_seasons, client_admin):
 def test_delete_season_not_found(session_with_seasons, client_admin):
     response = client_admin.delete("/seasons/1900")
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+# --- Pinned before moving season logic into a service (#302) --------------------
+
+
+@pytest.mark.parametrize(
+    "method, url, body, code, detail",
+    [
+        ("post", "/seasons/", {"year": 2024}, 422, "Unable to create season"),
+        ("patch", "/seasons/active/1999", None, 404, "Season not found"),
+        ("delete", "/seasons/1999", None, 422, "Unable to delete season"),
+    ],
+)
+def test_season_error_details(
+    session_with_seasons, client_admin, method, url, body, code, detail
+):
+    response = client_admin.request(method, url, json=body)
+    assert response.status_code == code
+    assert response.json() == {"detail": detail}
+
+
+def test_set_active_season_commits(session_with_seasons: Session, client_admin):
+    client_admin.patch("/seasons/active/2025")
+    session_with_seasons.rollback()
+    session_with_seasons.expire_all()
+    active = [
+        s.year for s in session_with_seasons.exec(select(Season)).all() if s.is_active
+    ]
+    assert active == [2025]

@@ -1,12 +1,9 @@
 from datetime import datetime, timedelta, timezone
-from functools import lru_cache
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from fastapi_mail import ConnectionConfig
 from passlib.context import CryptContext
-from pydantic import DirectoryPath
 from sqlmodel import Session
 
 from app.config import get_settings as get_settings
@@ -18,23 +15,6 @@ from app.database.session import get_sql_db_engine as get_sql_db_engine
 from app.database.session import get_sql_db_session as get_sql_db_session
 from app.database.session import get_sql_db_uri as get_sql_db_uri
 from app.models.user import User
-
-
-@lru_cache
-def get_email_config() -> ConnectionConfig:
-    settings = get_settings()
-    return ConnectionConfig(
-        MAIL_USERNAME=settings.mail_username,
-        MAIL_PASSWORD=settings.mail_password,
-        MAIL_FROM=settings.mail_from_address,
-        MAIL_FROM_NAME=settings.mail_from_name,
-        MAIL_SERVER=settings.mail_server,
-        MAIL_PORT=settings.mail_port,
-        TEMPLATE_FOLDER=DirectoryPath("app/templates/"),
-        MAIL_STARTTLS=True,
-        MAIL_SSL_TLS=False,
-    )
-
 
 """ Authentication """
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
