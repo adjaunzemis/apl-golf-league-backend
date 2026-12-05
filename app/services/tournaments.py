@@ -331,10 +331,10 @@ def compile_tournament_handicaps(
                 tournament_course_handicap=ch_tournament,
             )
             logger.info(
-                f"{data.team}: {data.golfer} ({data.handicap_index}). Division: {data.division}, ",
-                f"Front: {data.front_tee} ({data.front_rating}/{data.front_slope}) -> {ch_front:0.2f}, ",
-                f"Back: {data.back_tee} ({data.back_rating}/{data.back_slope}) -> {ch_back:0.2f} | ",
-                f"Course Handicap = {ch_tournament}",
+                f"{data.team}: {data.golfer} ({data.handicap_index}). Division: {data.division}, "
+                f"Front: {data.front_tee} ({data.front_rating}/{data.front_slope}) -> {ch_front:0.2f}, "
+                f"Back: {data.back_tee} ({data.back_rating}/{data.back_slope}) -> {ch_back:0.2f} | "
+                f"Course Handicap = {ch_tournament}"
             )
             team_golfer_handicaps[team.team_id].append(data)
 
@@ -355,8 +355,8 @@ def compile_tournament_handicaps(
             )
 
             logger.info(
-                f"{team.name}: {[golfer.tournament_course_handicap for golfer in golfer_handicaps]} -> ",
-                f"{team_hcp.tournament_team_handicap}",
+                f"{team.name}: {[golfer.tournament_course_handicap for golfer in golfer_handicaps]} -> "
+                f"{team_hcp.tournament_team_handicap}"
             )
             team_handicaps.append(team_hcp)
 
