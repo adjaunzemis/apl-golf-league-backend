@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from sqlmodel import Field, Relationship
 
 from app.models.base import APLGLBaseModel, DisplayEnum
@@ -5,6 +7,7 @@ from app.models.flight import Flight, FlightRead
 from app.models.match_round_link import MatchRoundLink
 from app.models.round import (
     Round,
+    RoundInput,
     RoundReadWithData,
     RoundResults,
     RoundValidationRequest,
@@ -111,3 +114,13 @@ class MatchValidationResponse(APLGLBaseModel):
     away_team_score: float = 0.0
     hole_results: list[MatchHoleResult] = Field(default_factory=list)
     is_valid: bool = False
+
+
+class MatchInput(APLGLBaseModel):
+    match_id: int
+    flight_id: int
+    week: int
+    date_played: datetime
+    home_score: float
+    away_score: float
+    rounds: list[RoundInput]
