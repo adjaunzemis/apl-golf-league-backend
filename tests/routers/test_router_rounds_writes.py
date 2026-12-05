@@ -14,6 +14,7 @@ from app.models.round import Round, RoundType, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.tournament_round_link import TournamentRoundLink
 from app.utilities.apl_handicap_system import APLHandicapSystem
+from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from tests.league_fixture import League
 
 # --- Listing -------------------------------------------------------------------
@@ -330,3 +331,82 @@ def test_update_playing_handicap_errors(
     response = set_handicap(client_admin, ids[round_key], ids[golfer_key], handicap)
     assert response.status_code == code
     assert response.json()["detail"] == detail
+
+
+# --- Pinned before moving round logic into a service (#302) ---------------------
+
+
+@pytest.mark.parametrize(
+    "method, url, detail",
+    [
+        ("get", "/rounds/99999", "Round not found"),
+        ("patch", "/rounds/99999", "Round not found"),
+        ("delete", "/rounds/99999", "Round not found"),
+        ("get", "/rounds/hole_results/99999", "Hole result not found"),
+        ("patch", "/rounds/hole_results/99999", "Hole result not found"),
+        ("delete", "/rounds/hole_results/99999", "Hole result not found"),
+    ],
+)
+def test_not_found_details(client_admin, method: str, url: str, detail: str):
+    response = client_admin.request(method, url, json={})
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": detail}
+
+
+def test_update_playing_handicap_before_2022_uses_legacy_system(
+    league: League, session: Session, client_admin
+):
+    round_db = session.get(Round, league.home_round_id)
+    round_db.date_played = datetime(2021, 6, 1, tzinfo=timezone.utc)
+    session.add(round_db)
+    for hole_result in session.exec(
+        select(HoleResult).where(HoleResult.round_id == league.home_round_id)
+    ).all():
+        hole_result.gross_score = 10  # high enough for the systems to differ
+        session.add(hole_result)
+    session.commit()
+
+    response = set_handicap(
+        client_admin, league.home_round_id, league.home_golfer_id, 18
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    session.rollback()
+    session.expire_all()
+    legacy, current = APLLegacyHandicapSystem(), APLHandicapSystem()
+    adjusted, adjusted_current = [], []
+    for hole_result in session.exec(
+        select(HoleResult).where(HoleResult.round_id == league.home_round_id)
+    ).all():
+        hole = hole_result.hole
+        strokes = legacy.compute_hole_handicap_strokes(hole.stroke_index, 18)
+        assert hole_result.handicap_strokes == strokes
+        adjusted.append(hole_result.adjusted_gross_score)
+        adjusted_current.append(
+            current.compute_hole_adjusted_gross_score(
+                hole.par, hole.stroke_index, 10, 18
+            )
+        )
+        assert hole_result.adjusted_gross_score == (
+            legacy.compute_hole_adjusted_gross_score(
+                hole.par, hole.stroke_index, 10, 18
+            )
+        )
+    assert adjusted != adjusted_current  # the current system would differ
+
+
+def test_update_round_golfer_link_keeps_playing_handicap(
+    league: League, session: Session, client_admin
+):
+    response = client_admin.patch(
+        "/rounds/golfer/",
+        params={"round_id": league.home_round_id, "golfer_id": league.away_golfer_id},
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    session.rollback()
+    session.expire_all()
+    link = session.exec(
+        select(RoundGolferLink).where(RoundGolferLink.round_id == league.home_round_id)
+    ).one()
+    assert (link.golfer_id, link.playing_handicap) == (league.away_golfer_id, 4)
