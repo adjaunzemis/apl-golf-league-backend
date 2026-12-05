@@ -38,6 +38,7 @@ def get_flight_team(session: Session, team_id: int) -> FlightTeamWithMatchData:
     if flight_id is None:
         raise ValidationError(f"Team '{team_db.name}' is not on a flight")
 
+    flight_db = db_flights.get_by_id(session, flight_id)
     team_matches = db_matches.get_matches_for_teams(
         session=session, team_ids=(team_id,)
     )
@@ -51,7 +52,7 @@ def get_flight_team(session: Session, team_id: int) -> FlightTeamWithMatchData:
     return FlightTeamWithMatchData(
         id=team_db.id,
         name=team_db.name,
-        year=team_golfers[0].year,  # fails for a team without golfers (#377)
+        year=flight_db.year,
         flight_id=flight_id,
         golfers=team_golfers,
         matches=team_matches,

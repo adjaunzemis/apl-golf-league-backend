@@ -216,6 +216,23 @@ def test_get_flight_team(league: League, session: Session):
     assert [g.golfer_id for g in team.golfers] == [league.home_golfer_id]
 
 
+def test_get_flight_team_without_golfers(league: League, session: Session):
+    team_db = Team(name="Empty Team")
+    session.add(team_db)
+    session.flush()
+    session.add(FlightTeamLink(flight_id=league.flight_id, team_id=team_db.id))
+    session.flush()
+
+    team = teams_service.get_flight_team(session, team_db.id)
+    assert (team.name, team.year, team.flight_id) == (
+        "Empty Team",
+        2024,
+        league.flight_id,
+    )
+    assert team.golfers == []
+    assert team.matches == []
+
+
 def test_get_flight_team_not_on_flight(league: League, session: Session):
     with pytest.raises(ValidationError, match="'Tee Party' is not on a flight"):
         teams_service.get_flight_team(session, league.tournament_team_id)
