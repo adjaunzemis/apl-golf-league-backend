@@ -2,6 +2,7 @@
 
 import copy
 import re
+from datetime import datetime, timezone
 
 from loguru import logger
 from sqlmodel import Session
@@ -11,7 +12,12 @@ from app.database import matches as db_matches
 from app.database import payments as db_payments
 from app.database import teams as db_teams
 from app.database import tournaments as db_tournaments
-from app.exceptions import ConflictError, NotFoundError, ValidationError
+from app.exceptions import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 from app.models.composite import FlightTeamWithMatchData
 from app.models.payment import (
     LeagueDuesPayment,
@@ -21,6 +27,7 @@ from app.models.payment import (
 )
 from app.models.team import Team, TeamGolferSignupData, TeamSignupData
 from app.models.team_golfer_link import TeamRole
+from app.models.user import User
 from app.utilities.golfer_statistics import compute_golfer_statistics_for_matches
 
 
@@ -59,11 +66,20 @@ def get_flight_team(session: Session, team_id: int) -> FlightTeamWithMatchData:
     )
 
 
-def create_team(session: Session, team_data: TeamSignupData) -> Team:
+def create_team(
+    session: Session, team_data: TeamSignupData, user: User | None = None
+) -> Team:
     """Validates and saves a team with its golfers, and their dues or fees.
 
+    Anyone may sign up a team while sign-up is open (see check_signup_allowed).
     Everything is committed together.
     """
+    check_signup_allowed(
+        session,
+        user,
+        flight_id=team_data.flight_id,
+        tournament_id=team_data.tournament_id,
+    )
     validate_team_signup_data(session=session, team_data=team_data)
 
     if team_data.flight_id:
@@ -78,14 +94,27 @@ def create_team(session: Session, team_data: TeamSignupData) -> Team:
     return team_db
 
 
-def update_team(session: Session, team_id: int, team_data: TeamSignupData) -> Team:
+def update_team(
+    session: Session, team_id: int, team_data: TeamSignupData, user: User | None = None
+) -> Team:
     """Validates and saves a team's new name and golfers, adjusting dues and fees.
 
-    Raises NotFoundError if the team doesn't exist.
+    Anyone may change a team while sign-up is open for its flight or tournament
+    (see check_signup_allowed). Raises NotFoundError if the team doesn't exist.
     """
     team_db = db_teams.get_by_id(session, team_id)
     if not team_db:
         raise NotFoundError("Team not found")
+
+    # The team's own flight or tournament, and the one named in the request
+    for flight_id in {db_teams.get_flight_id_for_team(session, team_id)} | {
+        team_data.flight_id
+    }:
+        check_signup_allowed(session, user, flight_id=flight_id)
+    for tournament_id in {db_teams.get_tournament_id_for_team(session, team_id)} | {
+        team_data.tournament_id
+    }:
+        check_signup_allowed(session, user, tournament_id=tournament_id)
 
     validate_team_signup_data(
         session=session, team_data=team_data, exclude_team_id=team_db.id
@@ -139,6 +168,60 @@ def delete_team(session: Session, team_id: int) -> Team:
     db_teams.delete_team(session, team_db)
     session.commit()
     return team_db
+
+
+def _signup_open(start: datetime | None, stop: datetime | None) -> bool:
+    """Whether now is within the sign-up window; without dates it's closed."""
+    if start is None or stop is None:
+        return False
+    now = datetime.now(timezone.utc)
+    # SQLite returns stored datetimes without a time zone; they are UTC
+    start, stop = (
+        d if d.tzinfo else d.replace(tzinfo=timezone.utc) for d in (start, stop)
+    )
+    return start <= now <= stop
+
+
+def check_signup_allowed(
+    session: Session,
+    user: User | None,
+    *,
+    flight_id: int | None = None,
+    tournament_id: int | None = None,
+) -> None:
+    """Raises ForbiddenError unless teams of the flight or tournament may be
+    created or changed by this user (None: not logged in).
+
+    Anyone may while its sign-up is open; at any other time only admins, and
+    flight editors (flights) or tournament editors (tournaments). A tournament
+    without sign-up dates counts as closed. Raises NotFoundError if the flight
+    or tournament doesn't exist.
+    """
+    if flight_id is not None:
+        flight_db = db_flights.get_by_id(session, flight_id)
+        if flight_db is None:
+            raise NotFoundError(f"Flight (id={flight_id}) not found")
+        if _signup_open(flight_db.signup_start_date, flight_db.signup_stop_date):
+            return
+        if user is not None and (user.is_admin or user.edit_flights):
+            return
+        raise ForbiddenError(
+            f"Sign-up for flight '{flight_db.name} ({flight_db.year})' is closed"
+        )
+    if tournament_id is not None:
+        tournament_db = db_tournaments.get_by_id(session, tournament_id)
+        if tournament_db is None:
+            raise NotFoundError(f"Tournament (id={tournament_id}) not found")
+        if _signup_open(
+            tournament_db.signup_start_date, tournament_db.signup_stop_date
+        ):
+            return
+        if user is not None and (user.is_admin or user.edit_tournaments):
+            return
+        raise ForbiddenError(
+            f"Sign-up for tournament '{tournament_db.name} ({tournament_db.year})' "
+            "is closed"
+        )
 
 
 def validate_team_signup_data(

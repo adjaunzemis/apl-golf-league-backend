@@ -18,6 +18,12 @@ class AppError(Exception):
         self.detail = detail
 
 
+class ForbiddenError(AppError):
+    """The user may not do this (403); a login with more rights might."""
+
+    status_code = 403
+
+
 class NotFoundError(AppError, LookupError):
     """A record referenced by id does not exist (404).
 

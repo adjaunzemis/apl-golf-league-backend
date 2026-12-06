@@ -19,6 +19,8 @@ from app.models.user import User
 """ Authentication """
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="users/token")
+# For endpoints that anyone may call, where a login grants more (#378)
+oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="users/token", auto_error=False)
 
 
 def get_user(
@@ -67,30 +69,52 @@ def create_access_token(*, data: dict):
     return encoded_jwt
 
 
-def get_current_user(
-    *,
-    session: Session = Depends(get_sql_db_session),
-    token: str = Depends(oauth2_scheme),
-):
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+def _get_user_from_token(session: Session, token: str) -> User | None:
+    """The user the token was issued to, or None if it's invalid or expired."""
     try:
         payload = jwt.decode(
             token,
             get_settings().apl_golf_league_api_access_token_secret_key,
             algorithms=[get_settings().apl_golf_league_api_access_token_algorithm],
         )
-        username: str = payload.get("sub")
-        if username is None:
-            raise credentials_exception
-    except jwt.InvalidTokenError as e:
-        raise credentials_exception from e
-    user = get_user(session=session, username=username)
+    except jwt.InvalidTokenError:
+        return None
+    username: str | None = payload.get("sub")
+    if username is None:
+        return None
+    return get_user(session=session, username=username)
+
+
+def get_current_user(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    token: str = Depends(oauth2_scheme),
+):
+    user = _get_user_from_token(session, token)
     if user is None:
-        raise credentials_exception
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+def get_optional_current_user(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    token: str | None = Depends(oauth2_scheme_optional),
+) -> User | None:
+    """The logged-in, active user, or None for anyone else.
+
+    An invalid or expired token, or a disabled user, counts as not logged in:
+    the request still gets what anyone may do.
+    """
+    if token is None:
+        return None
+    user = _get_user_from_token(session, token)
+    if user is None or user.disabled:
+        return None
     return user
 
 

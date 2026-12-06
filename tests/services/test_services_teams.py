@@ -15,6 +15,9 @@ from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.services import teams as teams_service
 from tests.league_fixture import League
 
+# These tests cover the other sign-up rules; the window has its own tests
+pytestmark = pytest.mark.usefixtures("open_signup")
+
 
 @pytest.fixture()
 def golfer_ids(league: League, session: Session) -> list[int]:
