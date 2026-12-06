@@ -647,3 +647,107 @@ def test_read_tee_sorts_holes(nested_course: Course, client_admin: TestClient):
     tee_id = nested_course.tracks[0].tees[0].id
     response = client_admin.get(f"/courses/tees/{tee_id}")
     assert [h["number"] for h in response.json()["holes"]] == [1, 2]
+
+
+# --- Ids come from the URL, never the body (#407) --------------------------------
+
+
+def course_names(session: Session) -> list[str]:
+    session.expire_all()
+    return sorted(c.name for c in session.exec(select(Course)))
+
+
+def test_create_course_with_id(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    """A create used to update the course the id named."""
+    response = client_admin.post(
+        "/courses/", json=course_payload(id=nested_course.id, name="Taken")
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": "A new course can't have an id"}
+    assert course_names(session) == ["Nested Course"]
+
+
+@pytest.mark.parametrize(
+    "level, detail",
+    [
+        ("track", "A new course's tracks can't have ids"),
+        ("tee", "A new track's tees can't have ids"),
+        ("hole", "A new tee's holes can't have ids"),
+    ],
+)
+def test_create_course_with_nested_ids(
+    nested_course: Course,
+    session: Session,
+    client_admin: TestClient,
+    level: str,
+    detail: str,
+):
+    """A create used to move the named track, tee or hole into the new course."""
+    track = nested_course.tracks[0]
+    tee = track.tees[0]
+    payload = course_payload(name="New Course")
+    new_track = payload["tracks"][0]
+    new_tee = new_track["tees"][0]
+    if level == "track":
+        new_track["id"] = track.id
+    elif level == "tee":
+        new_tee["id"] = tee.id
+    else:
+        new_tee["holes"][0]["id"] = tee.holes[0].id
+
+    response = client_admin.post("/courses/", json=payload)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": detail}
+    assert course_names(session) == ["Nested Course"]
+
+
+def test_update_course_with_new_track_holding_existing_tee(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    """The update used to move the tee into the new track."""
+    tee = nested_course.tracks[0].tees[0]
+    payload = course_payload(id=nested_course.id)
+    payload["tracks"][0]["tees"][0]["id"] = tee.id  # the track has no id: new
+
+    response = client_admin.put(f"/courses/{nested_course.id}", json=payload)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": "A new track's tees can't have ids"}
+    session.expire_all()
+    assert session.get(Tee, tee.id).track_id == nested_course.tracks[0].id
+
+
+def test_update_course_with_another_courses_id(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    """The update used to change the course named in the body."""
+    other = Course(name="Other Course", year=2024)
+    session.add(other)
+    session.commit()
+
+    response = client_admin.put(
+        f"/courses/{nested_course.id}",
+        json=course_payload(id=other.id, name="Renamed", tracks=[]),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": "Course id doesn't match the URL"}
+    assert course_names(session) == ["Nested Course", "Other Course"]
+
+
+def test_update_course_without_body_id(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    """The update used to create a new course."""
+    response = client_admin.put(
+        f"/courses/{nested_course.id}",
+        json=course_payload(name="Renamed", tracks=[]),
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"] == nested_course.id
+    assert course_names(session) == ["Renamed"]

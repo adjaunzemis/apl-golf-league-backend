@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from app.models.division import Division
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
@@ -318,3 +319,87 @@ def test_read_tournament_handicaps(league: League, client_unauthorized):
         ("Tee Party", "Tournament Golfer")
     ]
     assert team_handicaps == []  # only computed for scramble tournaments
+
+
+# --- Ids come from the URL, never the body (#407) --------------------------------
+
+
+def tournament_names(session: Session) -> list[str]:
+    session.expire_all()
+    return sorted(t.name for t in session.exec(select(Tournament)))
+
+
+def test_create_tournament_with_id(league: League, session: Session, client_admin):
+    """A create used to update the tournament the id named."""
+    before = tournament_names(session)
+
+    response = client_admin.post(
+        "/tournaments/",
+        json=tournament_payload(id=league.tournament_id, course_id=league.course_id),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": "A new tournament can't have an id"}
+    assert tournament_names(session) == before
+
+
+def test_create_tournament_with_division_id(
+    league: League, session: Session, client_admin
+):
+    """A create used to update the division the id named."""
+    response = client_admin.post(
+        "/tournaments/",
+        json=tournament_payload(
+            course_id=league.course_id,
+            divisions=[
+                {
+                    "id": league.tournament_division_id,
+                    "name": "Taken",
+                    "gender": "MENS",
+                    "primary_tee_id": league.mens_tee_id,
+                    "secondary_tee_id": league.ladies_tee_id,
+                }
+            ],
+        ),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": "A new tournament's divisions can't have ids"}
+    session.expire_all()
+    assert session.get(Division, league.tournament_division_id).name != "Taken"
+
+
+def test_update_tournament_with_another_tournaments_id(
+    league: League, session: Session, client_admin
+):
+    """The update used to change the tournament named in the body."""
+    other = Tournament(name="Other", year=2024, course_id=league.course_id)
+    session.add(other)
+    session.commit()
+    before = tournament_names(session)
+
+    response = client_admin.put(
+        f"/tournaments/{league.tournament_id}",
+        json=tournament_payload(id=other.id, course_id=league.course_id),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": "Tournament id doesn't match the URL"}
+    assert tournament_names(session) == before
+
+
+def test_update_tournament_without_body_id(
+    league: League, session: Session, client_admin
+):
+    """The update used to create a new tournament."""
+    count = len(tournament_names(session))
+
+    response = client_admin.put(
+        f"/tournaments/{league.tournament_id}",
+        json=tournament_payload(course_id=league.course_id, name="Renamed"),
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"] == league.tournament_id
+    assert len(tournament_names(session)) == count
+    assert session.get(Tournament, league.tournament_id).name == "Renamed"

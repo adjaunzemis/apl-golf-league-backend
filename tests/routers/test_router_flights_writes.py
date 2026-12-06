@@ -15,6 +15,7 @@ from app.models.golfer import Golfer, GolferAffiliation
 from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.models.tee import TeeGender
+from app.models.user import User
 from tests.league_fixture import League
 
 
@@ -264,3 +265,84 @@ def test_update_flight_saves_nothing_when_division_missing(
     session.rollback()
     session.expire_all()
     assert session.get(Flight, league.flight_id).name == "Test Flight"
+
+
+# --- Ids come from the URL, never the body (#407) --------------------------------
+
+
+def flight_names(session: Session) -> list[str]:
+    session.expire_all()
+    return sorted(f.name for f in session.exec(select(Flight)))
+
+
+def test_create_flight_with_id(league: League, session: Session, client_admin):
+    """A create used to update the flight the id named."""
+    before = flight_names(session)
+
+    response = client_admin.post(
+        "/flights/",
+        json=flight_payload(id=league.other_flight_id, course_id=league.course_id),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": "A new flight can't have an id"}
+    assert flight_names(session) == before
+
+
+def test_create_flight_with_division_id(league: League, session: Session, client_admin):
+    """A create used to update the division the id named."""
+    response = client_admin.post(
+        "/flights/",
+        json=flight_payload(
+            course_id=league.course_id,
+            divisions=[
+                {
+                    "id": league.flight_division_id,
+                    "name": "Taken",
+                    "gender": "MENS",
+                    "primary_tee_id": league.mens_tee_id,
+                    "secondary_tee_id": league.ladies_tee_id,
+                }
+            ],
+        ),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": "A new flight's divisions can't have ids"}
+    session.expire_all()
+    assert session.get(Division, league.flight_division_id).name != "Taken"
+
+
+def test_update_flight_with_another_flights_id(
+    league: League, session: Session, client_admin
+):
+    """The update used to change the flight named in the body."""
+    before = flight_names(session)
+
+    response = client_admin.put(
+        f"/flights/{league.flight_id}",
+        json=flight_payload(id=league.other_flight_id, course_id=league.course_id),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": "Flight id doesn't match the URL"}
+    assert flight_names(session) == before
+
+
+def test_update_flight_without_body_id(league: League, session: Session, client_as):
+    """The update used to create a new flight, even for flight editors, who
+    can't create flights."""
+    client = client_as(
+        User(username="editor", is_admin=False, edit_flights=True, disabled=False)
+    )
+    count = len(flight_names(session))
+
+    response = client.put(
+        f"/flights/{league.flight_id}",
+        json=flight_payload(course_id=league.course_id, name="Renamed"),
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"] == league.flight_id
+    assert len(flight_names(session)) == count
+    assert session.get(Flight, league.flight_id).name == "Renamed"

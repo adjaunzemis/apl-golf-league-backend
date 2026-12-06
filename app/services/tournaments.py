@@ -62,7 +62,15 @@ def get_tournament_data(session: Session, tournament_id: int) -> TournamentData:
 def create_tournament(
     session: Session, tournament_data: TournamentCreate
 ) -> Tournament:
-    """Saves a new tournament with its divisions."""
+    """Saves a new tournament with its divisions.
+
+    Raises ValidationError if the tournament or a division has an id: creating
+    never changes an existing record (#407).
+    """
+    if tournament_data.id is not None:
+        raise ValidationError("A new tournament can't have an id")
+    if any(division.id is not None for division in tournament_data.divisions or []):
+        raise ValidationError("A new tournament's divisions can't have ids")
     # TODO: Validate tournament data (e.g. division tees against tournament course tees)
     return _save_tournament(session, tournament_data)
 
@@ -73,12 +81,17 @@ def update_tournament(
     """Saves changes to a tournament and its divisions.
 
     Raises NotFoundError if the tournament, or a division referenced by id,
-    doesn't exist; nothing is saved then.
+    doesn't exist, and ValidationError if the data names another tournament;
+    nothing is saved then.
     """
     if db_tournaments.get_by_id(session, tournament_id) is None:
         raise NotFoundError("Tournament not found")
+    if tournament_data.id not in (None, tournament_id):
+        raise ValidationError("Tournament id doesn't match the URL")
     # TODO: Validate tournament data (e.g. division tees against tournament course tees)
-    return _save_tournament(session, tournament_data)
+    return _save_tournament(
+        session, tournament_data.model_copy(update={"id": tournament_id})
+    )
 
 
 def delete_tournament(session: Session, tournament_id: int) -> None:
