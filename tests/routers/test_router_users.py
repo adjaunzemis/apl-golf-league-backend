@@ -17,7 +17,11 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.config import get_settings
-from app.dependencies import pwd_context
+from app.dependencies import (
+    create_access_token,
+    get_optional_current_user,
+    pwd_context,
+)
 from app.models.user import User
 
 TEST_SETTINGS = {
@@ -298,3 +302,47 @@ def test_change_password_requires_login(users, client_unauthorized):
 def test_stored_hashes_are_bcrypt(users, session: Session):
     user = session.exec(select(User).where(User.username == "alice")).one()
     assert user.hashed_password.startswith("$2b$")
+
+
+# --- Optional login (#378) -------------------------------------------------------
+
+
+def test_optional_current_user(users, session: Session):
+    def user_for(token: str | None) -> str | None:
+        user = get_optional_current_user(session=session, token=token)
+        return user.username if user else None
+
+    assert user_for(None) is None
+    assert user_for(create_access_token(data={"sub": "alice"})) == "alice"
+    # Anything else counts as not logged in rather than failing the request
+    assert user_for("not-a-token") is None
+    assert user_for(create_access_token(data={"sub": "nobody"})) is None
+    assert user_for(create_access_token(data={"sub": "disabled"})) is None
+    assert user_for(make_token({"sub": "alice", "exp": expires_in(-5)})) is None
+
+
+@pytest.mark.parametrize(
+    "username, password, status_code",
+    [
+        (None, None, status.HTTP_403_FORBIDDEN),
+        ("alice", "alice-password", status.HTTP_403_FORBIDDEN),
+        # Past the sign-up window check, then refused for having no captain
+        ("admin", "admin-password", status.HTTP_409_CONFLICT),
+    ],
+)
+def test_team_signup_uses_optional_login(
+    users,
+    league,
+    client_unauthorized: TestClient,
+    username: str | None,
+    password: str | None,
+    status_code: int,
+):
+    # The league flight's sign-up window is in the past
+    headers = token_for(client_unauthorized, username, password) if username else {}
+    response = client_unauthorized.post(
+        "/teams/",
+        json={"flight_id": league.flight_id, "name": "Late Team", "golfer_data": []},
+        headers=headers,
+    )
+    assert response.status_code == status_code

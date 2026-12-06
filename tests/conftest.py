@@ -1,6 +1,7 @@
 import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import FastAPI
@@ -10,7 +11,11 @@ from sqlmodel import Session, SQLModel, create_engine
 from sqlmodel.pool import StaticPool
 
 from app.api import app
-from app.dependencies import get_current_user, get_sql_db_session
+from app.dependencies import (
+    get_current_user,
+    get_optional_current_user,
+    get_sql_db_session,
+)
 from app.models.user import User
 from tests.league_fixture import league  # noqa: F401 (shared fixture)
 
@@ -148,6 +153,7 @@ def _client_for(
     app.dependency_overrides[get_sql_db_session] = lambda: session
     if user is not None:
         app.dependency_overrides[get_current_user] = lambda: user
+        app.dependency_overrides[get_optional_current_user] = lambda: user
     yield client
     app.dependency_overrides.clear()
 
@@ -193,6 +199,36 @@ def client_as(session: Session, _test_clients):
     yield make
     for client in clients:
         next(client, None)
+
+
+def set_signup_window(session: Session, *records, open_now: bool) -> None:
+    """Moves the flights' or tournaments' sign-up window around now (open) or
+    into the past (closed)."""
+    now = datetime.now(timezone.utc)
+    for record in records:
+        if open_now:
+            record.signup_start_date = now - timedelta(days=1)
+            record.signup_stop_date = now + timedelta(days=1)
+        else:
+            record.signup_start_date = now - timedelta(days=10)
+            record.signup_stop_date = now - timedelta(days=5)
+        session.add(record)
+    session.commit()
+
+
+@pytest.fixture()
+def open_signup(league, session: Session) -> None:  # noqa: F811
+    """Opens sign-up for every flight and tournament, so anyone may sign up a
+    team (#378). The league fixture's windows are in the past."""
+    from app.models.flight import Flight
+    from app.models.tournament import Tournament
+
+    set_signup_window(
+        session,
+        *session.scalars(select(Flight)).all(),
+        *session.scalars(select(Tournament)).all(),
+        open_now=True,
+    )
 
 
 @pytest.fixture()

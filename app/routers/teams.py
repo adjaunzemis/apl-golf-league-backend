@@ -5,7 +5,11 @@ from fastapi.exceptions import HTTPException
 from sqlmodel import Session
 
 from app.database import teams as db_teams
-from app.dependencies import get_current_active_user, get_sql_db_session
+from app.dependencies import (
+    get_current_active_user,
+    get_optional_current_user,
+    get_sql_db_session,
+)
 from app.models.composite import FlightTeamWithMatchData
 from app.models.team import TeamRead, TeamSignupData
 from app.models.user import User
@@ -31,21 +35,25 @@ def read_team(*, session: Session = Depends(get_sql_db_session), team_id: int):
 
 @router.post("/", response_model=TeamRead)
 def create_team(
-    *, session: Session = Depends(get_sql_db_session), team_data: TeamSignupData
+    *,
+    session: Session = Depends(get_sql_db_session),
+    current_user: User | None = Depends(get_optional_current_user),
+    team_data: TeamSignupData,
 ):
-    # No login required (#378)
-    return teams_service.create_team(session, team_data)
+    # Anyone may sign up while sign-up is open; a login allows more (#378)
+    return teams_service.create_team(session, team_data, current_user)
 
 
 @router.put("/{team_id}", response_model=TeamRead)
 def update_team(
     *,
     session: Session = Depends(get_sql_db_session),
+    current_user: User | None = Depends(get_optional_current_user),
     team_id: int,
     team_data: TeamSignupData,
 ):
-    # No login required (#378)
-    return teams_service.update_team(session, team_id, team_data)
+    # Anyone may change a team while sign-up is open; a login allows more (#378)
+    return teams_service.update_team(session, team_id, team_data, current_user)
 
 
 @router.delete("/{team_id}", response_model=TeamRead)

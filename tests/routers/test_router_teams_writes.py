@@ -22,6 +22,9 @@ from app.models.tournament import Tournament
 from app.models.tournament_team_link import TournamentTeamLink
 from tests.league_fixture import League
 
+# These tests cover the other sign-up rules; the window has its own tests
+pytestmark = pytest.mark.usefixtures("open_signup")
+
 
 @pytest.fixture()
 def signup(league: League, session: Session) -> dict:

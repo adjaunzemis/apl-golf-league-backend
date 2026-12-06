@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import status
@@ -56,8 +56,9 @@ def test_create_team_flight(
             year=2021,
             id=flight_id,
             secretary="Test Secretary",
-            signup_start_date=datetime(2021, 3, 1, tzinfo=timezone.utc),
-            signup_stop_date=datetime(2021, 3, 15, tzinfo=timezone.utc),
+            # Sign-up is open, so anyone may sign up (#378)
+            signup_start_date=datetime.now(timezone.utc) - timedelta(days=1),
+            signup_stop_date=datetime.now(timezone.utc) + timedelta(days=1),
             start_date=datetime(2021, 4, 1, tzinfo=timezone.utc),
             weeks=18,
         )
