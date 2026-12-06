@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import NoResultFound
 from sqlmodel import Session, select
 
-from app.api import app
 from app.models.flight import Flight
 from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer, GolferAffiliation
@@ -438,7 +437,7 @@ def test_delete_team_returns_team(signup: dict, client_unauthorized, client_admi
 
 
 def test_read_flight_team_without_golfers(
-    league: League, session: Session, client_admin: TestClient
+    league: League, session: Session, server_error_client: TestClient
 ):
     team = Team(name="Empty Team")
     session.add(team)
@@ -446,8 +445,7 @@ def test_read_flight_team_without_golfers(
     session.add(FlightTeamLink(flight_id=league.flight_id, team_id=team.id))
     session.commit()
 
-    client = TestClient(app, raise_server_exceptions=False)
-    response = client.get(f"/teams/{team.id}")
+    response = server_error_client.get(f"/teams/{team.id}")
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["golfers"] == []
     assert response.json()["year"] == session.get(Flight, league.flight_id).year

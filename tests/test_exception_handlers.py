@@ -1,5 +1,7 @@
 """Domain errors become HTTP responses through the global handler (#302)."""
 
+from collections.abc import Iterator
+
 import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
@@ -20,7 +22,7 @@ from app.models.season import Season
 
 
 @pytest.fixture()
-def client() -> TestClient:
+def client() -> Iterator[TestClient]:
     app = FastAPI()
     register_exception_handlers(app)
 
@@ -36,7 +38,8 @@ def client() -> TestClient:
         }
         raise errors[kind]
 
-    return TestClient(app, raise_server_exceptions=False)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        yield client
 
 
 @pytest.mark.parametrize(

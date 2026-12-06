@@ -1,6 +1,9 @@
 import os
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, func, select, text
 from sqlmodel import Session, SQLModel, create_engine
@@ -105,45 +108,91 @@ def sqlite_session():
         yield session
 
 
-@pytest.fixture(name="client_unauthorized")
-def unauthorized_client_fixture(session: Session):
-    def get_session_override():
-        return session
+@asynccontextmanager
+async def _no_lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    yield
 
-    app.dependency_overrides[get_sql_db_session] = get_session_override
-    client = TestClient(app)
+
+@pytest.fixture(scope="session")
+def _test_clients() -> Iterator[tuple[TestClient, TestClient]]:
+    """Two clients shared by the whole run: one raises server errors, the other
+    returns them as 500 responses.
+
+    Entering a TestClient starts one event loop (portal) for all its requests.
+    Without it, Starlette starts one per request, and on Windows that socket
+    churn intermittently fails with WinError 10055 (#357). The app's lifespan,
+    which creates tables on the configured database, is replaced with a no-op:
+    tests get their database through the session override.
+    """
+    original_lifespan = app.router.lifespan_context
+    app.router.lifespan_context = _no_lifespan
+    try:
+        with (
+            TestClient(app) as client,
+            TestClient(app, raise_server_exceptions=False) as server_error_client,
+        ):
+            yield client, server_error_client
+    finally:
+        app.router.lifespan_context = original_lifespan
+
+
+def _client_for(
+    clients: tuple[TestClient, TestClient],
+    session: Session,
+    user: User | None,
+    raise_server_exceptions: bool = True,
+) -> Iterator[TestClient]:
+    """Points the app at the test session (and user) for one test."""
+    client = clients[0] if raise_server_exceptions else clients[1]
+    client.cookies.clear()
+    app.dependency_overrides[get_sql_db_session] = lambda: session
+    if user is not None:
+        app.dependency_overrides[get_current_user] = lambda: user
     yield client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(name="client_unauthorized")
+def unauthorized_client_fixture(session: Session, _test_clients):
+    yield from _client_for(_test_clients, session, user=None)
 
 
 @pytest.fixture(name="client_non_admin")
-def non_admin_client_fixture(session: Session):
-    def get_session_override():
-        return session
-
-    def get_current_user_override():
-        return User(username="test_user", is_admin=False, disabled=False)
-
-    app.dependency_overrides[get_sql_db_session] = get_session_override
-    app.dependency_overrides[get_current_user] = get_current_user_override
-    client = TestClient(app)
-    yield client
-    app.dependency_overrides.clear()
+def non_admin_client_fixture(session: Session, _test_clients):
+    yield from _client_for(
+        _test_clients,
+        session,
+        User(username="test_user", is_admin=False, disabled=False),
+    )
 
 
 @pytest.fixture(name="client_admin")
-def admin_client_fixture(session: Session):
-    def get_session_override():
-        return session
+def admin_client_fixture(session: Session, _test_clients):
+    yield from _client_for(
+        _test_clients,
+        session,
+        User(username="test_user", is_admin=True, disabled=False),
+    )
 
-    def get_current_user_override():
-        return User(username="test_user", is_admin=True, disabled=False)
 
-    app.dependency_overrides[get_sql_db_session] = get_session_override
-    app.dependency_overrides[get_current_user] = get_current_user_override
-    client = TestClient(app)
-    yield client
-    app.dependency_overrides.clear()
+@pytest.fixture()
+def server_error_client(client_admin, _test_clients) -> TestClient:
+    """Like client_admin, but returns server errors as 500 responses."""
+    return _test_clients[1]
+
+
+@pytest.fixture()
+def client_as(session: Session, _test_clients):
+    """Makes a client for a given user: `client_as(User(...))`."""
+    clients = []
+
+    def make(user: User) -> TestClient:
+        clients.append(_client_for(_test_clients, session, user))
+        return next(clients[-1])
+
+    yield make
+    for client in clients:
+        next(client, None)
 
 
 @pytest.fixture()
