@@ -108,9 +108,9 @@ New and changed endpoints follow this. Existing endpoints are moved to it in sma
 - invalid inputs
 
 ### Conventions
-- Tests use in-memory SQLite with foreign keys enforced, so parent rows must exist. CI also runs them against PostgreSQL (`TEST_DATABASE_URL`, see `tests/conftest.py`), where each test runs in a transaction that is rolled back. Use the shared fixtures instead of made-up ids:
+- Tests use in-memory SQLite with foreign keys enforced, so parent rows must exist. CI also runs them against PostgreSQL (`TEST_DATABASE_URL`, see `tests/conftest.py`), where each test runs in a transaction that is rolled back. Never assume generated ids (1, 2, ...): use the ids of the records the test or fixture creates. On SQLite each table's generated ids start at a different offset (1001, 2001, ...), so such an assumption fails locally. Use the shared fixtures instead of made-up ids:
   - `league` (`tests/league_fixture.py`): a course, divisions, a flight with a scored match, and a tournament with a round
-  - `base_records` (`tests/conftest.py`): parent rows with fixed ids (course 1, tees 1–2, division 1, golfers 1–5, flights 1–3, tournaments 1–3, teams 1–2)
+  - `base_records` (`tests/conftest.py`): parent rows with fixed ids (course 1, tees 1–2, division 1, golfers 1–5, flights 1–3, tournaments 1–3, teams 1–2); it moves the PostgreSQL sequences past them
 - Write endpoints get a commit check: call `session.rollback()` after the request and assert the change is still there
 - Use timezone-aware datetimes (`datetime.now(timezone.utc)`, `tzinfo=timezone.utc`); SQLModel rejects naive ones
 - Don't depend on a local `.env` (CI has none); set required settings in the test
