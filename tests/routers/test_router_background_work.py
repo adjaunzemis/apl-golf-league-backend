@@ -68,8 +68,12 @@ def test_initialize_schedule_dry_run(flight_id: int, session: Session, client_ad
     assert matches(session, flight_id) == []
 
 
-def test_initialize_schedule_with_bye_weeks(flight_id: int, client_admin):
-    team_id = 1
+def test_initialize_schedule_with_bye_weeks(
+    flight_id: int, session: Session, client_admin
+):
+    team_id = session.exec(
+        select(FlightTeamLink.team_id).where(FlightTeamLink.flight_id == flight_id)
+    ).first()
     response = client_admin.post(
         "/flights/initialize-schedule",
         json={

@@ -236,17 +236,18 @@ def test_create_flight_unauthorized(
 
 def test_read_flights(session: Session, client_unauthorized: TestClient):
     courses = [
-        Course(name="Test Course 1", year=2021, course_id=1),
-        Course(name="Test Course 2", year=2021, course_id=2),
+        Course(name="Test Course 1", year=2021),
+        Course(name="Test Course 2", year=2021),
     ]
     for course in courses:
         session.add(course)
+    session.flush()
 
     flights = [
         Flight(
             name="Test Flight 1",
             year=2021,
-            course_id=1,
+            course_id=courses[0].id,
             secretary="Test Secretary",
             signup_start_date=datetime(2021, 3, 1, tzinfo=timezone.utc),
             signup_stop_date=datetime(2021, 3, 15, tzinfo=timezone.utc),
@@ -256,7 +257,7 @@ def test_read_flights(session: Session, client_unauthorized: TestClient):
         Flight(
             name="Test Flight 2",
             year=2021,
-            course_id=2,
+            course_id=courses[1].id,
             secretary="Test Secretary",
             signup_start_date=datetime(2021, 3, 1, tzinfo=timezone.utc),
             signup_stop_date=datetime(2021, 3, 15, tzinfo=timezone.utc),

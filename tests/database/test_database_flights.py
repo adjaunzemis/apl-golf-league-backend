@@ -150,8 +150,8 @@ def test_upsert_flight_creates_with_divisions(session: Session, league: League):
                 DivisionCreate(
                     name="New",
                     gender=TeeGender.MENS,
-                    primary_tee_id=1,
-                    secondary_tee_id=2,
+                    primary_tee_id=league.mens_tee_id,
+                    secondary_tee_id=league.ladies_tee_id,
                 )
             ]
         ),

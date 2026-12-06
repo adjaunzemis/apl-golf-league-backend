@@ -12,7 +12,9 @@ from app.models.team import Team
 
 
 @pytest.fixture()
-def session_with_flight_and_teams(session: Session):
+def flight_and_teams(session: Session) -> dict[str, int]:
+    """Ids of a 10-week flight and its two teams, by name ("missing" is not
+    in the database)."""
     flight = Flight(
         name="Test Flight",
         year=2026,
@@ -38,28 +40,21 @@ def session_with_flight_and_teams(session: Session):
     session.add(FlightTeamLink(flight_id=flight.id, team_id=team_2.id))
     session.commit()
 
-    yield session
+    return {"flight": flight.id, "home": team_1.id, "away": team_2.id, "missing": 99999}
 
 
 @pytest.mark.parametrize(
-    "flight_id, week, home_team_id, away_team_id, home_score, away_score",
-    [
-        (1, 1, 1, 2, 7.5, 3.5),
-        (1, 1, 1, 2, 7.5, None),
-        (1, 1, 1, 2, None, 3.5),
-        (1, 1, 1, 2, None, None),
-    ],
+    "home_score, away_score",
+    [(7.5, 3.5), (7.5, None), (None, 3.5), (None, None)],
 )
 def test_create_match(
-    session_with_flight_and_teams: Session,
+    flight_and_teams: dict[str, int],
     client_admin: TestClient,
-    flight_id: int,
-    week: int,
-    home_team_id: int,
-    away_team_id: int,
     home_score: float,
     away_score: float,
 ):
+    flight_id, week = flight_and_teams["flight"], 1
+    home_team_id, away_team_id = flight_and_teams["home"], flight_and_teams["away"]
     response = client_admin.post(
         "/matches/",
         json={
@@ -200,30 +195,21 @@ def test_create_match_unprocessable(
 
 
 @pytest.mark.parametrize(
-    "flight_id, week, home_team_id, away_team_id, home_score, away_score, expected_status, expected_detail",
+    "flight, week, home, away, home_score, away_score, expected_status, expected_detail",
     [
-        (2, 1, 1, 2, 7.5, 3.5, status.HTTP_404_NOT_FOUND, "Unable to find flight"),
-        (
-            1,
-            11,
-            1,
-            2,
-            7.5,
-            3.5,
-            status.HTTP_400_BAD_REQUEST,
-            "Unable to create match on week",
-        ),
-        (1, 1, 3, 2, 7.5, 3.5, status.HTTP_404_NOT_FOUND, "Unable to find home team"),
-        (1, 1, 1, 3, 7.5, 3.5, status.HTTP_404_NOT_FOUND, "Unable to find away team"),
+        ("missing", 1, "home", "away", 7.5, 3.5, 404, "Unable to find flight"),
+        ("flight", 11, "home", "away", 7.5, 3.5, 400, "Unable to create match on week"),
+        ("flight", 1, "missing", "away", 7.5, 3.5, 404, "Unable to find home team"),
+        ("flight", 1, "home", "missing", 7.5, 3.5, 404, "Unable to find away team"),
     ],
 )
 def test_create_match_invalid(
-    session_with_flight_and_teams: Session,
+    flight_and_teams: dict[str, int],
     client_admin: TestClient,
-    flight_id: int,
+    flight: str,
     week: int,
-    home_team_id: int,
-    away_team_id: int,
+    home: str,
+    away: str,
     home_score: float,
     away_score: float,
     expected_status: int,
@@ -233,10 +219,10 @@ def test_create_match_invalid(
     response = client_admin.post(
         "/matches/",
         json={
-            "flight_id": flight_id,
+            "flight_id": flight_and_teams[flight],
             "week": week,
-            "home_team_id": home_team_id,
-            "away_team_id": away_team_id,
+            "home_team_id": flight_and_teams[home],
+            "away_team_id": flight_and_teams[away],
             "home_score": home_score,
             "away_score": away_score,
         },

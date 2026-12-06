@@ -54,48 +54,18 @@ def postgres_session(engine: Engine):
     session.rollback() behave as usual inside the test: a commit check
     (commit, roll back, check the data is still there) still works.
 
-    Generated ids follow SQLite's rule, MAX(id) + 1, so they match between
-    the two databases: many tests refer to rows by the id SQLite gives them
-    (1, 2, ...), and some insert fixed ids themselves.
+    Sequences aren't rolled back, so generated ids keep growing across tests:
+    tests use the ids of the records they create, never assumed numbers (#351).
     """
     connection = engine.connect()
     transaction = connection.begin()
-    # Sequences aren't rolled back with the transaction: restart them
-    connection.execute(
-        text("SELECT setval(c.oid, 1, false) FROM pg_class c WHERE c.relkind = 'S'")
-    )
     session = Session(bind=connection, join_transaction_mode="create_savepoint")
-    event.listen(session, "after_flush", keep_sequences_ahead)
     try:
         yield session
     finally:
         session.close()
         transaction.rollback()
         connection.close()
-
-
-def keep_sequences_ahead(session: Session, _flush_context) -> None:
-    """After a flush, move each touched table's id sequence past MAX(id)."""
-    tables = {
-        obj.__table__
-        for obj in session.new
-        if getattr(obj.__table__, "autoincrement_column", None) is not None
-    }
-    connection = session.connection()
-    preparer = connection.dialect.identifier_preparer
-    for table in tables:
-        id_column = table.autoincrement_column
-        connection.execute(
-            select(
-                func.setval(
-                    func.pg_get_serial_sequence(
-                        preparer.format_table(table), id_column.name
-                    ),
-                    select(func.coalesce(func.max(id_column), 0) + 1).scalar_subquery(),
-                    False,
-                )
-            )
-        )
 
 
 def sqlite_session():
@@ -108,7 +78,21 @@ def sqlite_session():
     def enable_foreign_keys(dbapi_connection, _):
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
+    # Each table's generated ids start at its own offset (1001, 2001, ...), so a
+    # test that assumes ids 1, 2, ... or mixes up two tables' ids fails here
+    # too, not only on PostgreSQL (#351). Ids given explicitly still work.
+    for table in SQLModel.metadata.sorted_tables:
+        table.dialect_options["sqlite"]["autoincrement"] = True
     SQLModel.metadata.create_all(engine)
+    with engine.begin() as connection:
+        for n, table in enumerate(SQLModel.metadata.sorted_tables, start=1):
+            if table.autoincrement_column is not None:
+                connection.execute(
+                    text(
+                        "INSERT INTO sqlite_sequence (name, seq) VALUES (:name, :seq)"
+                    ),
+                    {"name": table.name, "seq": 1000 * n},
+                )
     with Session(engine) as session:
         yield session
 
@@ -316,5 +300,29 @@ def base_records(session: Session):
     )
     session.flush()
     session.add_all(Team(id=n, name=f"Base Team {n}") for n in range(1, 3))
+    session.flush()
+    move_sequences_past_ids(
+        session, [Course, Track, Tee, Division, Golfer, Flight, Tournament, Team]
+    )
     session.commit()
     return session
+
+
+def move_sequences_past_ids(session: Session, models: list[type[SQLModel]]) -> None:
+    """On PostgreSQL, moves each table's id sequence past the ids written by hand.
+
+    A sequence ignores ids given explicitly, so the next generated id would be
+    one of them.
+    """
+    if session.get_bind().dialect.name != "postgresql":
+        return
+    for model in models:
+        table = model.__table__
+        session.execute(
+            select(
+                func.setval(
+                    func.pg_get_serial_sequence(table.name, table.c.id.name),
+                    select(func.max(table.c.id)).scalar_subquery(),
+                )
+            )
+        )

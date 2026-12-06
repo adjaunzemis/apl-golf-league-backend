@@ -47,8 +47,13 @@ def test_create_team_flight(
     flight_id: int,
     golfer_data: list,
 ):
+    # Sign up the golfers created here, whatever ids they get
+    golfer_data = [dict(g) for g in golfer_data]
     for g in golfer_data:
-        session.add(Golfer(name=g["golfer_name"]))
+        golfer = Golfer(name=g["golfer_name"])
+        session.add(golfer)
+        session.flush()
+        g["golfer_id"] = golfer.id
 
     session.add(
         Flight(
