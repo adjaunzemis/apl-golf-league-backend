@@ -19,7 +19,6 @@ from app.models.qualifying_score import (
     QualifyingScoreCreate,
     QualifyingScoreRead,
 )
-from app.models.responses import OkResponse
 from app.models.round import RoundSummary
 from app.models.user import User
 from app.services import handicaps as handicaps_service
@@ -142,16 +141,17 @@ def read_qualifying_score(
     return handicaps_service.get_qualifying_score(session, qualifying_score_id)
 
 
-@router.delete("/qualifying-score/{qualifying_score_id}", response_model=OkResponse)
+@router.delete(
+    "/qualifying-score/{qualifying_score_id}", status_code=status.HTTP_204_NO_CONTENT
+)
 def delete_qualifying_score(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     qualifying_score_id: int,
-):
+) -> None:
     # TODO: Validate current user credentials
     handicaps_service.delete_qualifying_score(session, qualifying_score_id)
-    return {"ok": True}
 
 
 @router.get("/{golfer_id}", response_model=float | None)

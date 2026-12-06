@@ -277,7 +277,8 @@ def test_delete_golfer(session: Session, client_admin: TestClient):
     session.commit()
 
     response = client_admin.delete(f"/golfers/{golfer.id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     golfer_db = session.get(Golfer, golfer.id)
     assert golfer_db is None

@@ -3,12 +3,6 @@
 from app.models.base import APLGLBaseModel
 
 
-class OkResponse(APLGLBaseModel):
-    """Returned by delete endpoints: `{"ok": true}`."""
-
-    ok: bool
-
-
 class ApiInfo(APLGLBaseModel):
     title: str
     description: str

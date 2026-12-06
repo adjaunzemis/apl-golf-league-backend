@@ -339,7 +339,8 @@ def test_delete_flight(session: Session, client_admin: TestClient):
     session.commit()
 
     response = client_admin.delete(f"/flights/{flight.id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     flight_db = session.get(Flight, flight.id)
     assert flight_db is None

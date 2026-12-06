@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlmodel import Session
 
 from app.database import rounds as db_rounds
@@ -9,7 +9,6 @@ from app.models.hole_result import (
     HoleResultReadWithHole,
     HoleResultUpdate,
 )
-from app.models.responses import OkResponse
 from app.models.round import (
     RoundCreate,
     RoundRead,
@@ -64,15 +63,14 @@ def update_round(
     return rounds_service.update_round(session, round_id, round)
 
 
-@router.delete("/{round_id}", response_model=OkResponse)
+@router.delete("/{round_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_round(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     round_id: int,
-):
+) -> None:
     rounds_service.delete_round(session, round_id)
-    return {"ok": True}
 
 
 @router.get("/hole_results/", response_model=list[HoleResultRead])
@@ -113,15 +111,14 @@ def update_hole_result(
     return rounds_service.update_hole_result(session, hole_result_id, hole_result)
 
 
-@router.delete("/hole_results/{hole_result_id}", response_model=OkResponse)
+@router.delete("/hole_results/{hole_result_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_hole_result(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     hole_result_id: int,
-):
+) -> None:
     rounds_service.delete_hole_result(session, hole_result_id)
-    return {"ok": True}
 
 
 @router.post("/validate/", response_model=RoundValidationResponse)

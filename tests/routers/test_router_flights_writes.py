@@ -93,7 +93,8 @@ def test_delete_flight_is_committed(
     league: League, session: Session, client_admin: TestClient
 ):
     response = client_admin.delete(f"/flights/{league.other_flight_id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
     session.rollback()
     assert session.get(Flight, league.other_flight_id) is None
 

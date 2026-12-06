@@ -41,14 +41,14 @@ def create_flight_free_agent(
     return free_agent_db
 
 
-@router.delete("/flight/")
+@router.delete("/flight/", status_code=status.HTTP_204_NO_CONTENT)
 def delete_flight_free_agent(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     flight_id: int = Query(..., description="Flight identifier"),
     golfer_id: int = Query(..., description="Golfer identifier"),
-) -> FlightFreeAgent | None:
+) -> None:
     if not current_user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -63,7 +63,6 @@ def delete_flight_free_agent(
             detail="Unable to delete free agent",
         )
     session.commit()
-    return free_agent_db
 
 
 @router.get("/tournament/", response_model=list[TournamentFreeAgent])
@@ -98,14 +97,14 @@ def create_tournament_free_agent(
     return free_agent_db
 
 
-@router.delete("/tournament/")
+@router.delete("/tournament/", status_code=status.HTTP_204_NO_CONTENT)
 def delete_tournament_free_agent(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     tournament_id: int = Query(..., description="Tournament identifier"),
     golfer_id: int = Query(..., description="Golfer identifier"),
-) -> TournamentFreeAgent | None:
+) -> None:
     if not current_user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -120,4 +119,3 @@ def delete_tournament_free_agent(
             detail="Unable to delete free agent",
         )
     session.commit()
-    return free_agent_db

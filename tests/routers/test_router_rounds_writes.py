@@ -112,7 +112,8 @@ def test_delete_round(league: League, session: Session, client_admin: TestClient
     session.commit()
 
     response = client_admin.delete(f"/rounds/{bare_round.id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
     session.rollback()
     assert session.get(Round, bare_round.id) is None
 
@@ -122,7 +123,8 @@ def test_delete_round_with_hole_results(
 ):
     round_id = league.home_round_id  # has hole results, a golfer and a match
     response = client_admin.delete(f"/rounds/{round_id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     session.rollback()  # committed changes survive a rollback
     assert session.get(Round, round_id) is None
@@ -200,7 +202,8 @@ def test_update_hole_result_not_found(client_admin: TestClient):
 def test_delete_hole_result(league: League, session: Session, client_admin):
     hole_result_id = first_hole_result(session, league.home_round_id).id
     response = client_admin.delete(f"/rounds/hole_results/{hole_result_id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
     session.rollback()
     assert session.get(HoleResult, hole_result_id) is None
 

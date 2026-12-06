@@ -226,7 +226,8 @@ def test_delete_tournament_commits(
     session.commit()
 
     response = client_admin.delete(f"/tournaments/{tournament.id}")
-    assert response.json() == {"ok": True}
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
     session.rollback()
     session.expire_all()
     assert session.get(Tournament, tournament.id) is None

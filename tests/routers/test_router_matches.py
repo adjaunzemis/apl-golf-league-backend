@@ -273,7 +273,8 @@ def test_delete_match(session: Session, client_admin: TestClient):
     session.commit()
 
     response = client_admin.delete(f"/matches/{match.id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     match_db = session.get(Match, match.id)
     assert match_db is None

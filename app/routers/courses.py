@@ -6,7 +6,6 @@ from sqlmodel import Session
 
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.course import CourseData, CourseRead, CourseReadWithTracks
-from app.models.responses import OkResponse
 from app.models.tee import TeeReadWithHoles
 from app.models.user import User
 from app.services import courses as courses_service
@@ -59,20 +58,19 @@ def update_course(
     return courses_service.update_course(session, course_id, course_data)
 
 
-@router.delete("/{course_id}", response_model=OkResponse)
+@router.delete("/{course_id}", status_code=HTTPStatus.NO_CONTENT)
 def delete_course(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     course_id: int,
-):
+) -> None:
     if not current_user.is_admin:
         raise HTTPException(
             status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to delete courses",
         )
     courses_service.delete_course(session, course_id)
-    return {"ok": True}
 
 
 @router.get("/tees/{tee_id}", response_model=TeeReadWithHoles)

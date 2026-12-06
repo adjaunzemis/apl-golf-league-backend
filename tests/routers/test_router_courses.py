@@ -238,7 +238,8 @@ def test_delete_course(session: Session, client_admin: TestClient):
     session.commit()
 
     response = client_admin.delete(f"/courses/{course.id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     course_db = session.get(Course, course.id)
     assert course_db is None
@@ -600,7 +601,8 @@ def test_not_found_details(
 
 def test_delete_course_commits(nested_course: Course, session: Session, client_admin):
     response = client_admin.delete(f"/courses/{nested_course.id}")
-    assert response.json() == {"ok": True}
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     session.rollback()
     session.expire_all()

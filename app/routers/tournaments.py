@@ -9,7 +9,6 @@ from app.database import tournaments as db_tournaments
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.composite import TournamentData
 from app.models.division import TournamentDivision
-from app.models.responses import OkResponse
 from app.models.round import RoundResults, RoundSummary
 from app.models.tournament import (
     TournamentCreate,
@@ -91,13 +90,13 @@ def update_tournament(
     return tournaments_service.update_tournament(session, tournament_id, tournament)
 
 
-@router.delete("/{tournament_id}", response_model=OkResponse)
+@router.delete("/{tournament_id}", status_code=HTTPStatus.NO_CONTENT)
 def delete_tournament(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     tournament_id: int,
-):
+) -> None:
     if not current_user.is_admin:
         raise HTTPException(
             status_code=HTTPStatus.FORBIDDEN,
@@ -105,7 +104,6 @@ def delete_tournament(
         )
 
     tournaments_service.delete_tournament(session, tournament_id)
-    return {"ok": True}
 
 
 @router.post("/rounds", response_model=list[RoundSummary])

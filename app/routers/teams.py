@@ -56,16 +56,16 @@ def update_team(
     return teams_service.update_team(session, team_id, team_data, current_user)
 
 
-@router.delete("/{team_id}", response_model=TeamRead)
+@router.delete("/{team_id}", status_code=HTTPStatus.NO_CONTENT)
 def delete_team(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     team_id: int,
-):
+) -> None:
     if not current_user.is_admin:
         raise HTTPException(
             status_code=HTTPStatus.FORBIDDEN, detail="User not allowed to delete teams"
         )
 
-    return teams_service.delete_team(session, team_id)
+    teams_service.delete_team(session, team_id)

@@ -109,7 +109,8 @@ def test_update_match_not_found(client_admin: TestClient):
 def test_delete_match_is_committed(open_match: Match, session: Session, client_admin):
     match_id = open_match.id
     response = client_admin.delete(f"/matches/{match_id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
     session.rollback()
     assert session.get(Match, match_id) is None
 
