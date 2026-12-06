@@ -83,7 +83,7 @@ New and changed endpoints follow this. Existing endpoints are moved to it in sma
 - Callers import the module, not single functions: `from app.database import seasons as db_seasons`
 - Every function has tests in `tests/database/test_database_<module>.py`; write endpoints have a commit check (roll back the session after the request and assert the change is still there)
 - `tests/test_architecture.py` fails if routers, services, utilities or models access the database directly (anything beyond `session.commit()`, `refresh()` and `rollback()`)
-- Exception: the standalone scripts (`app/init_apl_database.py`, `app/add_test_entries_to_database.py`, `app/validate_database_entries.py`) are not converted
+- Exception: the standalone scripts (`app/init_apl_database.py` and `scripts/`) are not converted
 
 ---
 
@@ -186,7 +186,7 @@ New and changed endpoints follow this. Existing endpoints are moved to it in sma
 - Do NOT skip tests
 - Do NOT refactor unrelated code
 - Avoid large refactors unless required
-- Leave the one-off data scripts unchanged (`app/init_apl_database.py`, `app/add_test_entries_to_database.py`, `app/validate_database_entries.py`, `process_*.py`)
+- Leave the one-off data scripts unchanged (`app/init_apl_database.py`, `scripts/`)
 
 ---
 

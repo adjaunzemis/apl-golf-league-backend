@@ -53,8 +53,6 @@ branch = true
 # One-off data scripts and the server entry point have no tests by design
 omit = [
     "app/init_apl_database.py",
-    "app/add_test_entries_to_database.py",
-    "app/validate_database_entries.py",
     "app/main.py",
 ]
 
@@ -97,9 +95,7 @@ extend-immutable-calls = [
 [tool.ruff.lint.per-file-ignores]
 # One-off data scripts, left unchanged on purpose (see #301)
 "app/init_apl_database.py" = ["DTZ", "F541", "B", "UP", "T20"]
-"app/add_test_entries_to_database.py" = ["DTZ", "F541", "B", "UP", "T20"]
-"app/validate_database_entries.py" = ["DTZ", "F541", "B", "UP", "T20"]
-"process_*.py" = ["DTZ", "B", "UP", "T20"]
+"scripts/*.py" = ["DTZ", "F541", "B", "UP", "T20"]
 "scripts/*.ipynb" = ["B", "UP", "T20"]
 # Alembic generates migrations with typing.Union; keep them as generated.
 # Alembic commands print to the console
