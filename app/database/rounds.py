@@ -693,3 +693,16 @@ def get_hole_result_records(session: Session, round_id: int) -> list[HoleResult]
     return list(
         session.exec(select(HoleResult).where(HoleResult.round_id == round_id)).all()
     )
+
+
+def get_hole_results_by_round(
+    session: Session, round_ids: list[int]
+) -> dict[int, list[HoleResultData]]:
+    """Hole results for the given rounds in one query, keyed by round id (in hole
+    order). Rounds without hole results are missing from the result."""
+    if not round_ids:
+        return {}
+    by_round: dict[int, list[HoleResultData]] = {}
+    for hole in get_hole_results_for_rounds(session=session, round_ids=round_ids):
+        by_round.setdefault(hole.round_id, []).append(hole)
+    return by_round

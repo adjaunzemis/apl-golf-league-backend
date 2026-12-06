@@ -19,7 +19,6 @@ from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.models.tee import Tee
 from app.models.tournament import (
-    TeamGolferStatistics,
     Tournament,
     TournamentCreate,
     TournamentFreeAgent,
@@ -28,7 +27,6 @@ from app.models.tournament import (
     TournamentStandings,
     TournamentStandingsGolfer,
     TournamentStandingsTeam,
-    TournamentStatistics,
     TournamentTeam,
     TournamentTeamGolfer,
 )
@@ -381,128 +379,6 @@ def get_standings(session: Session, tournament_id: int) -> TournamentStandings:
     # TODO: Sort individual standings and determine positions
 
     return standings
-
-
-def get_statistics(session: Session, tournament_id: int) -> TournamentStatistics:
-    round_ids = session.exec(
-        select(Round.id)
-        .join(TournamentRoundLink, onclause=TournamentRoundLink.round_id == Round.id)
-        .where(TournamentRoundLink.tournament_id == tournament_id)
-    ).all()
-    round_data = db_rounds.get_tournament_rounds(
-        session=session, tournament_id=tournament_id, round_ids=round_ids
-    )
-
-    tournament_golfer_stats: dict[int, TeamGolferStatistics] = {}
-    for round in round_data:
-        if round.golfer_id not in tournament_golfer_stats:
-            tournament_golfer_stats[round.golfer_id] = TeamGolferStatistics(
-                golfer_id=round.golfer_id,
-                golfer_name=round.golfer_name,
-                golfer_team_id=round.team_id,
-                golfer_team_role=round.role,
-            )
-        golfer_stats = tournament_golfer_stats[round.golfer_id]
-
-        golfer_stats.num_rounds += 1  # TODO: remove from generic golfer stats?
-
-        par = 0
-        gross_score = 0
-        net_score = 0
-
-        for hole_result in round.holes:
-            golfer_stats.num_holes += 1
-
-            par += hole_result.par
-
-            # Gross scoring (hole)
-            gross_score += hole_result.gross_score
-
-            if hole_result.gross_score <= 1:
-                golfer_stats.gross_scoring.num_aces += 1
-            elif hole_result.gross_score == (hole_result.par - 3):
-                golfer_stats.gross_scoring.num_albatrosses += 1
-            elif hole_result.gross_score == (hole_result.par - 2):
-                golfer_stats.gross_scoring.num_eagles += 1
-            elif hole_result.gross_score == (hole_result.par - 1):
-                golfer_stats.gross_scoring.num_birdies += 1
-            elif hole_result.gross_score == hole_result.par:
-                golfer_stats.gross_scoring.num_pars += 1
-            elif hole_result.gross_score == (hole_result.par + 1):
-                golfer_stats.gross_scoring.num_bogeys += 1
-            elif hole_result.gross_score == (hole_result.par + 2):
-                golfer_stats.gross_scoring.num_double_bogeys += 1
-            elif hole_result.gross_score > (hole_result.par + 2):
-                golfer_stats.gross_scoring.num_others += 1
-
-            # Gross scoring (hole)
-            net_score += hole_result.net_score
-
-            if hole_result.net_score <= 1:
-                golfer_stats.net_scoring.num_aces += 1
-            elif hole_result.net_score == (hole_result.par - 3):
-                golfer_stats.net_scoring.num_albatrosses += 1
-            elif hole_result.net_score == (hole_result.par - 2):
-                golfer_stats.net_scoring.num_eagles += 1
-            elif hole_result.net_score == (hole_result.par - 1):
-                golfer_stats.net_scoring.num_birdies += 1
-            elif hole_result.net_score == hole_result.par:
-                golfer_stats.net_scoring.num_pars += 1
-            elif hole_result.net_score == (hole_result.par + 1):
-                golfer_stats.net_scoring.num_bogeys += 1
-            elif hole_result.net_score == (hole_result.par + 2):
-                golfer_stats.net_scoring.num_double_bogeys += 1
-            elif hole_result.net_score > (hole_result.par + 2):
-                golfer_stats.net_scoring.num_others += 1
-
-            # Scoring by hole type
-            if hole_result.par == 3:
-                golfer_stats.num_par_3_holes += 1
-                golfer_stats.gross_scoring.avg_par_3_score += (
-                    hole_result.gross_score - golfer_stats.gross_scoring.avg_par_3_score
-                ) / golfer_stats.num_par_3_holes
-                golfer_stats.net_scoring.avg_par_3_score += (
-                    hole_result.net_score - golfer_stats.net_scoring.avg_par_3_score
-                ) / golfer_stats.num_par_3_holes
-            elif hole_result.par == 4:
-                golfer_stats.num_par_4_holes += 1
-                golfer_stats.gross_scoring.avg_par_4_score += (
-                    hole_result.gross_score - golfer_stats.gross_scoring.avg_par_4_score
-                ) / golfer_stats.num_par_4_holes
-                golfer_stats.net_scoring.avg_par_4_score += (
-                    hole_result.net_score - golfer_stats.net_scoring.avg_par_4_score
-                ) / golfer_stats.num_par_4_holes
-            elif hole_result.par == 5:
-                golfer_stats.num_par_5_holes += 1
-                golfer_stats.gross_scoring.avg_par_5_score += (
-                    hole_result.gross_score - golfer_stats.gross_scoring.avg_par_5_score
-                ) / golfer_stats.num_par_5_holes
-                golfer_stats.net_scoring.avg_par_5_score += (
-                    hole_result.net_score - golfer_stats.net_scoring.avg_par_5_score
-                ) / golfer_stats.num_par_5_holes
-
-        # Gross scoring (round) # TODO: Remove from generic stats?
-        golfer_stats.gross_scoring.avg_score += (
-            gross_score - golfer_stats.gross_scoring.avg_score
-        ) / golfer_stats.num_rounds
-        golfer_stats.gross_scoring.avg_score_to_par += (
-            (gross_score - par) - golfer_stats.gross_scoring.avg_score_to_par
-        ) / golfer_stats.num_rounds
-
-        # Net scoring (round) # TODO: Remove from generic stats?
-        golfer_stats.net_scoring.avg_score += (
-            net_score - golfer_stats.net_scoring.avg_score
-        ) / golfer_stats.num_rounds
-        golfer_stats.net_scoring.avg_score_to_par += (
-            (net_score - par) - golfer_stats.net_scoring.avg_score_to_par
-        ) / golfer_stats.num_rounds
-
-    tournament_stats = TournamentStatistics(
-        tournament_id=tournament_id, golfers=list(tournament_golfer_stats.values())
-    )
-    tournament_stats.golfers.sort(key=lambda g: g.gross_scoring.avg_score)
-
-    return tournament_stats
 
 
 def get_tournaments(

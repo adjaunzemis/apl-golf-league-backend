@@ -201,7 +201,7 @@ def get_statistics(
     session: Session = Depends(get_sql_db_session),
     tournament_id: int = Path(..., description="Tournament identifier"),
 ):
-    return db_tournaments.get_statistics(session=session, tournament_id=tournament_id)
+    return tournaments_service.get_statistics(session, tournament_id)
 
 
 @router.get(

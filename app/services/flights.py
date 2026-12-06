@@ -5,12 +5,19 @@ from sqlmodel import Session
 
 from app.database import flights as db_flights
 from app.database import matches as db_matches
+from app.database import rounds as db_rounds
 from app.database import teams as db_teams
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.composite import FlightData
-from app.models.flight import Flight, FlightCreate
+from app.models.flight import (
+    Flight,
+    FlightCreate,
+    FlightGolferStatistics,
+    FlightStatistics,
+)
 from app.models.match import MatchCreate, MatchSummary
 from app.models.team import Team
+from app.utilities.golfer_statistics import add_round
 
 
 def get_flight_data(session: Session, flight_id: int) -> FlightData:
@@ -412,3 +419,37 @@ def initialize_schedule(
         f"Completed match initialization for flight: '{flight_db.name} ({flight_db.year})'"
     )
     return matchup_matrix
+
+
+def get_statistics(session: Session, flight_id: int) -> FlightStatistics:
+    """Per-golfer scoring and points won over the flight's match rounds, sorted
+    by average gross score."""
+    match_rounds = db_flights.get_match_rounds(session, flight_id)
+    holes = db_rounds.get_hole_results_by_round(
+        session, [rnd.id for _, rnd, _, _ in match_rounds]
+    )
+
+    golfer_stats: dict[int, FlightGolferStatistics] = {}
+    for match, rnd, golfer, team_link in match_rounds:
+        if golfer.id not in golfer_stats:
+            golfer_stats[golfer.id] = FlightGolferStatistics(
+                golfer_id=golfer.id,
+                golfer_name=golfer.name,
+                golfer_team_id=team_link.team_id,
+                golfer_team_role=team_link.role,
+            )
+        stats = golfer_stats[golfer.id]
+
+        stats.num_matches += 1
+        points_won = 0
+        if stats.golfer_team_id == match.home_team_id:
+            points_won = match.home_score
+        elif stats.golfer_team_id == match.away_team_id:
+            points_won = match.away_score
+        stats.points_won += points_won
+        stats.avg_points_won += (points_won - stats.avg_points_won) / stats.num_matches
+
+        add_round(stats, holes.get(rnd.id, []))
+
+    golfers = sorted(golfer_stats.values(), key=lambda g: g.gross_scoring.avg_score)
+    return FlightStatistics(flight_id=flight_id, golfers=golfers)

@@ -167,3 +167,19 @@ def test_initialize_schedule_returns_copy(session: Session, flight_with_teams: F
     matrix = schedule(session, flight_with_teams.id, dry_run=True)
     matrix[0][0] = 99
     assert flights_service.MATCHUP_MATRICES[(18, 5)][0][0] != 99
+
+
+# --- Statistics (#382) ----------------------------------------------------------
+
+
+def test_get_statistics(session: Session, league: League):
+    stats = flights_service.get_statistics(session, league.flight_id)
+    # Sorted by average gross score: away (11) before home (13)
+    assert [(g.golfer_id, g.points_won) for g in stats.golfers] == [
+        (league.away_golfer_id, 4.5),
+        (league.home_golfer_id, 6.5),
+    ]
+
+
+def test_get_statistics_without_matches(session: Session, league: League):
+    assert flights_service.get_statistics(session, league.other_flight_id).golfers == []

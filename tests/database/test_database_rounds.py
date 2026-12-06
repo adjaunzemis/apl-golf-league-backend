@@ -404,3 +404,21 @@ def test_get_hole_result_records(session: Session, league: League):
     records = db_rounds.get_hole_result_records(session, league.home_round_id)
     assert sorted(r.gross_score for r in records) == [3, 3, 7]
     assert db_rounds.get_hole_result_records(session, 99999) == []
+
+
+# --- Hole results by round (#382) -----------------------------------------------
+
+
+def test_get_hole_results_by_round(session: Session, league: League):
+    by_round = db_rounds.get_hole_results_by_round(
+        session, [league.home_round_id, league.tournament_round_id]
+    )
+    assert set(by_round) == {league.home_round_id, league.tournament_round_id}
+    home = by_round[league.home_round_id]
+    assert [h.number for h in home] == [1, 2, 3]
+    assert [h.gross_score for h in home] == [3, 3, 7]
+
+
+def test_get_hole_results_by_round_empty(session: Session, league: League):
+    assert db_rounds.get_hole_results_by_round(session, []) == {}
+    assert db_rounds.get_hole_results_by_round(session, [99999]) == {}

@@ -127,7 +127,4 @@ def get_statistics(
     golfer_id: int,
     year: int | None = Query(default=None),
 ):
-    stats = db_golfers.get_statistics(session=session, golfer_id=golfer_id, year=year)
-    if stats is None:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Golfer not found")
-    return stats
+    return golfers_service.get_statistics(session, golfer_id, year=year)

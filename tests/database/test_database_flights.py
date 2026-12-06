@@ -222,3 +222,30 @@ def test_get_team_links(session: Session, league: League):
         league.away_team_id,
     }
     assert db_flights.get_team_links(session, league.other_flight_id) == []
+
+
+# --- Statistics rounds (#382) ---------------------------------------------------
+
+
+def test_get_match_rounds(session: Session, league: League):
+    rows = db_flights.get_match_rounds(session, league.flight_id)
+    assert [
+        (match.id, rnd.id, golfer.id, link.team_id) for match, rnd, golfer, link in rows
+    ] == [
+        (
+            league.match_id,
+            league.home_round_id,
+            league.home_golfer_id,
+            league.home_team_id,
+        ),
+        (
+            league.match_id,
+            league.away_round_id,
+            league.away_golfer_id,
+            league.away_team_id,
+        ),
+    ]
+
+
+def test_get_match_rounds_without_matches(session: Session, league: League):
+    assert db_flights.get_match_rounds(session, league.other_flight_id) == []

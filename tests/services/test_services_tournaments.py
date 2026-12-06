@@ -314,3 +314,21 @@ def test_compile_handicaps_unknown_tournament(session: Session):
         tournaments_service.compile_tournament_handicaps(
             session=session, tournament_id=99999
         )
+
+
+# --- Statistics (#382) ----------------------------------------------------------
+
+
+def test_get_statistics(session: Session, league: League):
+    stats = tournaments_service.get_statistics(session, league.tournament_id)
+    (golfer,) = stats.golfers
+    assert (golfer.golfer_id, golfer.golfer_team_id, golfer.num_holes) == (
+        league.tournament_golfer_id,
+        league.tournament_team_id,
+        3,
+    )
+    assert golfer.gross_scoring.num_bogeys == 2
+
+
+def test_get_statistics_without_rounds(session: Session):
+    assert tournaments_service.get_statistics(session, 99999).golfers == []
