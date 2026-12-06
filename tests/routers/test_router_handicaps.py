@@ -119,7 +119,8 @@ def test_read_qualifying_score_not_found(client_unauthorized: TestClient):
 def test_delete_qualifying_score(existing_score, session: Session, client_admin):
     score_id = existing_score.id
     response = client_admin.delete(f"/handicaps/qualifying-score/{score_id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
     session.rollback()
     assert session.get(QualifyingScore, score_id) is None
 

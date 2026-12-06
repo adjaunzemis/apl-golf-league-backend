@@ -104,10 +104,8 @@ def test_delete_season_non_admin(session_with_seasons, client_non_admin):
 
 def test_delete_season(session_with_seasons, client_admin):
     response = client_admin.delete("/seasons/2025")
-    assert response.status_code == status.HTTP_200_OK
-    active_season_api = Season(**response.json())
-    assert active_season_api.year == 2025
-    assert not active_season_api.is_active
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
 
 def test_delete_season_active(session_with_seasons, client_admin):

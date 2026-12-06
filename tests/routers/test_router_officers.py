@@ -95,8 +95,10 @@ def test_update_officer_not_found(client_admin: TestClient):
 def test_delete_officer(officers, session: Session, client_admin: TestClient):
     officer_id = officers[2].id
     response = client_admin.delete(f"/officers/{officer_id}")
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {"ok": True}
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     session.rollback()
     assert session.get(Officer, officer_id) is None

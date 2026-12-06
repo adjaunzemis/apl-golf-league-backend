@@ -108,10 +108,8 @@ def test_delete_flight_free_agent_non_admin(
 
 def test_delete_flight_free_agent(session_with_flight_free_agents, client_admin):
     response = client_admin.delete("/free-agents/flight/?flight_id=1&golfer_id=2")
-    assert response.status_code == status.HTTP_200_OK
-    active_free_agent_api = FlightFreeAgent(**response.json())
-    assert active_free_agent_api.flight_id == 1
-    assert active_free_agent_api.golfer_id == 2
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
 
 def test_delete_flight_free_agent_not_found(
@@ -233,10 +231,8 @@ def test_delete_tournament_free_agent(
     response = client_admin.delete(
         "/free-agents/tournament/?tournament_id=1&golfer_id=2"
     )
-    assert response.status_code == status.HTTP_200_OK
-    active_free_agent_api = TournamentFreeAgent(**response.json())
-    assert active_free_agent_api.tournament_id == 1
-    assert active_free_agent_api.golfer_id == 2
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
 
 def test_delete_tournament_free_agent_not_found(

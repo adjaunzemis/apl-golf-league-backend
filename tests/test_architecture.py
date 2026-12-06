@@ -221,6 +221,7 @@ def test_endpoints_declare_response_models():
         for route in api_routes()
         for method in route.methods
         if route.response_model is None
+        and route.status_code != 204
         and f"{method} {route.path}" not in WITHOUT_RESPONSE_MODEL
     )
     assert missing == [], (
@@ -230,6 +231,16 @@ def test_endpoints_declare_response_models():
 
 
 # --- Status codes (#328) ---------------------------------------------------------
+
+
+def test_deletes_return_no_content():
+    wrong = sorted(
+        f"DELETE {route.path}: {route.status_code}"
+        for route in api_routes()
+        if "DELETE" in route.methods and route.status_code != 204
+    )
+    assert wrong == [], "DELETE endpoints return 204 with no body: " + ", ".join(wrong)
+
 
 # 401 means "not logged in": a missing, invalid or expired token, or a wrong
 # password. A logged-in user who may not do something gets 403.

@@ -23,7 +23,6 @@ from app.models.flight import (
     FlightTeam,
 )
 from app.models.match import MatchSummary
-from app.models.responses import OkResponse
 from app.models.team import TeamRead
 from app.models.user import User
 from app.services import flights as flights_service
@@ -89,20 +88,19 @@ def update_flight(
     return flights_service.update_flight(session, flight_id, flight)
 
 
-@router.delete("/{flight_id}", response_model=OkResponse)
+@router.delete("/{flight_id}", status_code=HTTPStatus.NO_CONTENT)
 def delete_flight(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     flight_id: int,
-):
+) -> None:
     if not current_user.is_admin:
         raise HTTPException(
             status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to delete flights",
         )
     flights_service.delete_flight(session, flight_id)
-    return {"ok": True}
 
 
 @router.get("/info/{flight_id}", response_model=FlightInfo)

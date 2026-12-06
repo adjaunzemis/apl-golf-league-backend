@@ -74,19 +74,19 @@ def set_active_season(
     return seasons_service.set_active_season(session, year)
 
 
-@router.delete("/{year}")
+@router.delete("/{year}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_season(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     year: int,
-) -> Season:
+) -> None:
     if not current_user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient privileges to delete season",
         )
-    return seasons_service.delete_season(session, year)
+    seasons_service.delete_season(session, year)
 
 
 @router.get("/{year}/statistics", response_model=dict[int, GolferSeasonStatistics])

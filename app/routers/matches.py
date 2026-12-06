@@ -16,7 +16,6 @@ from app.models.match import (
     MatchValidationRequest,
     MatchValidationResponse,
 )
-from app.models.responses import OkResponse
 from app.models.user import User
 from app.services import matches as matches_service
 from app.utilities import scoring
@@ -82,13 +81,13 @@ def update_match(
     return matches_service.update_match(session, match_id, match)
 
 
-@router.delete("/{match_id}", response_model=OkResponse)
+@router.delete("/{match_id}", status_code=HTTPStatus.NO_CONTENT)
 def delete_match(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     match_id: int,
-):
+) -> None:
     if not current_user.is_admin:
         raise HTTPException(
             status_code=HTTPStatus.FORBIDDEN,
@@ -96,7 +95,6 @@ def delete_match(
         )
 
     matches_service.delete_match(session, match_id)
-    return {"ok": True}
 
 
 @router.post("/rounds", response_model=MatchData)

@@ -220,7 +220,8 @@ def test_delete_team(session: Session, client_admin: TestClient):
     session.commit()
 
     response = client_admin.delete(f"/teams/{team.id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     team_db = session.get(Team, team.id)
     assert team_db is None

@@ -33,7 +33,8 @@ def test_delete_match_with_rounds(
     # Works today: SQLAlchemy removes the match-round links (a relationship on
     # Match). The rounds themselves are kept.
     response = client_admin.delete(f"/matches/{league.match_id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     session.rollback()
     links = session.exec(

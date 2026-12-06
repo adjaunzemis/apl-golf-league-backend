@@ -14,7 +14,6 @@ from app.models.golfer import (
     GolferStatistics,
     GolferUpdate,
 )
-from app.models.responses import OkResponse
 from app.models.user import User
 from app.services import golfers as golfers_service
 from app.utilities.dates import default_handicap_window
@@ -93,13 +92,13 @@ def update_golfer(
     )
 
 
-@router.delete("/{golfer_id}", response_model=OkResponse)
+@router.delete("/{golfer_id}", status_code=HTTPStatus.NO_CONTENT)
 def delete_golfer(
     *,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
     golfer_id: int,
-):
+) -> None:
     if not current_user.is_admin:
         raise HTTPException(
             status_code=HTTPStatus.FORBIDDEN,
@@ -107,7 +106,6 @@ def delete_golfer(
         )
 
     golfers_service.delete_golfer(session=session, golfer_id=golfer_id)
-    return {"ok": True}
 
 
 @router.get("/{golfer_id}/teams", response_model=list[GolferTeamData])

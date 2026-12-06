@@ -48,7 +48,8 @@ def test_delete_season_is_committed(session: Session, client_admin: TestClient):
     session.commit()
 
     response = client_admin.delete("/seasons/2025")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
     session.rollback()
     assert session.exec(select(Season)).all() == []
 
@@ -85,7 +86,8 @@ def test_delete_golfer_is_committed(session: Session, client_admin: TestClient):
     golfer_id = golfer.id
 
     response = client_admin.delete(f"/golfers/{golfer_id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
     session.rollback()
     assert session.get(Golfer, golfer_id) is None
 
@@ -106,7 +108,8 @@ def test_delete_substitute_is_committed(session: Session, client_admin: TestClie
     session.commit()
 
     response = client_admin.delete("/substitutes/?flight_id=1&golfer_id=1")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
     session.rollback()
     assert session.exec(select(Substitute)).all() == []
 
@@ -142,7 +145,7 @@ def test_delete_flight_free_agent_is_committed(
     session.commit()
 
     response = client_admin.delete("/free-agents/flight/?flight_id=1&golfer_id=1")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
     session.rollback()
     assert session.exec(select(FlightFreeAgent)).all() == []
 
@@ -168,7 +171,7 @@ def test_delete_tournament_free_agent_is_committed(
     response = client_admin.delete(
         "/free-agents/tournament/?tournament_id=1&golfer_id=1"
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
     session.rollback()
     assert session.exec(select(TournamentFreeAgent)).all() == []
 

@@ -191,7 +191,8 @@ def test_delete_golfer_commits(session: Session, client_admin: TestClient):
     golfer = add_golfer(session, "John Doe")
 
     response = client_admin.delete(f"/golfers/{golfer.id}")
-    assert response.json() == {"ok": True}
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     session.rollback()
     assert golfer_names(session) == []

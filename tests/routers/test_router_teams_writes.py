@@ -366,7 +366,8 @@ def test_delete_flight_team(signup: dict, session: Session, client_admin):
     team_id = client_admin.post("/teams/", json=flight_team(signup)).json()["id"]
 
     response = client_admin.delete(f"/teams/{team_id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     session.rollback()  # committed changes survive a rollback
     assert session.get(Team, team_id) is None
@@ -385,7 +386,8 @@ def test_delete_tournament_team(signup: dict, session: Session, client_admin):
     team_id = client_admin.post("/teams/", json=tournament_team(signup)).json()["id"]
 
     response = client_admin.delete(f"/teams/{team_id}")
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     session.rollback()
     assert session.get(Team, team_id) is None
@@ -433,10 +435,13 @@ def test_team_not_found_detail(signup: dict, client_admin: TestClient, method: s
     assert response.json() == {"detail": "Team not found"}
 
 
-def test_delete_team_returns_team(signup: dict, client_unauthorized, client_admin):
+def test_delete_team_returns_no_content(
+    signup: dict, client_unauthorized, client_admin
+):
     team_id = client_unauthorized.post("/teams/", json=flight_team(signup)).json()["id"]
     response = client_admin.delete(f"/teams/{team_id}")
-    assert response.json() == {"id": team_id, "name": "New Team"}
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
 
 def test_read_flight_team_without_golfers(
