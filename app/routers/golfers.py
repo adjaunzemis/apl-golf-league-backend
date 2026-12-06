@@ -84,7 +84,7 @@ def update_golfer(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to update golfers",
         )
 
@@ -102,7 +102,7 @@ def delete_golfer(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to delete golfers",
         )
 

@@ -204,7 +204,7 @@ def test_update_golfer_non_admin(session: Session, client_non_admin: TestClient)
     response = client_non_admin.patch(
         f"/golfers/{golfer.id}", json={"name": "New Golfer"}
     )
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
     assert "User not authorized to update golfers" in response.json()["detail"]
 
 
@@ -302,7 +302,7 @@ def test_delete_golfer_non_admin(session: Session, client_non_admin: TestClient)
     session.commit()
 
     response = client_non_admin.delete(f"/golfers/{golfer.id}")
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
     assert "User not authorized to delete golfers" in response.json()["detail"]
 
 

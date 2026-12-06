@@ -525,7 +525,7 @@ def test_update_course_nested_track_not_found(
 
 def test_update_course_unauthorized(client_non_admin: TestClient):
     response = client_non_admin.put("/courses/1", json=course_payload(id=1))
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_read_courses_excludes_inactive(session: Session, client_admin: TestClient):

@@ -42,7 +42,7 @@ def create_season(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient privileges to create season",
         )
     return seasons_service.create_season(session, new_season)
@@ -68,7 +68,7 @@ def set_active_season(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient privileges to set active season",
         )
     return seasons_service.set_active_season(session, year)
@@ -83,7 +83,7 @@ def delete_season(
 ) -> Season:
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient privileges to delete season",
         )
     return seasons_service.delete_season(session, year)

@@ -134,7 +134,7 @@ def test_create_match_non_admin(
             "away_score": away_score,
         },
     )
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 @pytest.mark.parametrize(

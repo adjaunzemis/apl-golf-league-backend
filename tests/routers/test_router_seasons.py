@@ -41,7 +41,7 @@ def test_create_season_unauthorized(session_with_seasons, client_unauthorized):
 
 def test_create_season_non_admin(session_with_seasons, client_non_admin):
     response = client_non_admin.post("/seasons/", json={"year": 2026})
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_create_season(session_with_seasons, client_admin):
@@ -76,7 +76,7 @@ def test_set_active_season_unauthorized(session_with_seasons, client_unauthorize
 
 def test_set_active_season_non_admin(session_with_seasons, client_non_admin):
     response = client_non_admin.patch("/seasons/active/2025")
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_set_active_season(session_with_seasons, client_admin):
@@ -99,7 +99,7 @@ def test_delete_season_unauthorized(session_with_seasons, client_unauthorized):
 
 def test_delete_season_non_admin(session_with_seasons, client_non_admin):
     response = client_non_admin.delete("/seasons/2025")
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_delete_season(session_with_seasons, client_admin):

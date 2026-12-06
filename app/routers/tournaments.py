@@ -67,7 +67,7 @@ def create_tournament(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to create tournaments",
         )
 
@@ -84,7 +84,7 @@ def update_tournament(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to update tournaments",
         )
 
@@ -100,7 +100,7 @@ def delete_tournament(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to delete tournaments",
         )
 
@@ -117,7 +117,7 @@ def post_tournament_rounds(
 ):
     if not (current_user.is_admin or current_user.edit_tournaments):
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to post tournament rounds",
         )
 

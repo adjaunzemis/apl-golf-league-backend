@@ -207,7 +207,7 @@ def test_post_match_rounds_requires_permission(
     response = post_rounds(
         client_non_admin, match_rounds_payload(session, league, open_match)
     )
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_post_match_rounds_match_not_found(league, open_match, session, client_admin):

@@ -71,9 +71,8 @@ def change_password(
         )
     if (not current_user.is_admin) and (user.username != current_user.username):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Unauthorized password change",
-            headers={"WWW-Authenticate": "Bearer"},
         )
     user = change_user_password(
         session=session, username=form_data.username, password=form_data.client_secret

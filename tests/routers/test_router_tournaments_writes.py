@@ -69,7 +69,7 @@ def test_update_tournament_unauthorized(league: League, client_non_admin):
         f"/tournaments/{league.tournament_id}",
         json=tournament_payload(id=league.tournament_id),
     )
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 @pytest.mark.xfail(
@@ -248,7 +248,7 @@ def test_post_tournament_rounds_not_authorized(
     response = client_non_admin.post(
         "/tournaments/rounds", json=rounds_payload(session, league)
     )
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
     assert response.json() == {
         "detail": "User not authorized to post tournament rounds"
     }

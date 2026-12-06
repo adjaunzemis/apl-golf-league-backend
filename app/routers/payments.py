@@ -94,7 +94,7 @@ def read_league_dues_payment_data_for_year(
 ):
     if not current_user.edit_payments:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to view payments",
         )
     payment_query_data = db_payments.get_league_dues_payments_with_golfers(
@@ -145,7 +145,7 @@ def update_league_dues_payment(
 ):
     if not current_user.edit_payments:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to update payments",
         )
     return payments_service.update_league_dues_payment(session, payment_id, payment)
@@ -187,7 +187,7 @@ def read_tournament_entry_fee_payment_data(
 ):
     if not current_user.edit_payments:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to view payments",
         )
     payment_query_data = db_payments.get_tournament_entry_fee_payments_with_golfers(
@@ -241,7 +241,7 @@ def update_tournament_entry_fee_payment(
 ):
     if not current_user.edit_payments:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to update payments",
         )
     return payments_service.update_tournament_entry_fee_payment(
