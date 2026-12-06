@@ -7,7 +7,6 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
-from app.api import app
 from app.models.flight import Flight
 from app.models.flight_team_link import FlightTeamLink
 from app.models.match import Match
@@ -19,9 +18,9 @@ from tests.league_fixture import League
 
 
 @pytest.fixture()
-def client(client_admin) -> TestClient:
+def client(server_error_client) -> TestClient:
     """Like client_admin, but returns server errors as 500 responses."""
-    return TestClient(app, raise_server_exceptions=False)
+    return server_error_client
 
 
 # --- Schedule initialization ---------------------------------------------------

@@ -7,15 +7,14 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
-from app.api import app
 from app.models.tournament import TournamentInfo
 from tests.league_fixture import League
 
 
 @pytest.fixture()
-def client(client_admin) -> TestClient:
+def client(server_error_client) -> TestClient:
     """Like client_admin, but returns server errors as 500 responses."""
-    return TestClient(app, raise_server_exceptions=False)
+    return server_error_client
 
 
 @pytest.mark.parametrize("part", ["info", "standings"])

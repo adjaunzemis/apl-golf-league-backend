@@ -6,8 +6,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from app.api import app
-from app.dependencies import get_current_user, get_sql_db_session
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
@@ -227,13 +225,10 @@ def test_post_tournament_rounds_golfer_in_another_round(
 
 
 @pytest.fixture()
-def client_tournament_editor(session: Session):
-    app.dependency_overrides[get_sql_db_session] = lambda: session
-    app.dependency_overrides[get_current_user] = lambda: User(
-        username="editor", is_admin=False, edit_tournaments=True, disabled=False
+def client_tournament_editor(client_as) -> TestClient:
+    return client_as(
+        User(username="editor", is_admin=False, edit_tournaments=True, disabled=False)
     )
-    yield TestClient(app)
-    app.dependency_overrides.clear()
 
 
 def test_post_tournament_rounds_as_tournament_editor(
