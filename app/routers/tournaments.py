@@ -12,7 +12,7 @@ from app.models.division import TournamentDivision
 from app.models.round import RoundResults, RoundSummary
 from app.models.tournament import (
     TournamentCreate,
-    TournamentFreeAgent,
+    TournamentFreeAgentRead,
     TournamentGolferHandicapData,
     TournamentInfo,
     TournamentInput,
@@ -150,7 +150,9 @@ def get_teams(
     return db_tournaments.get_teams(session=session, tournament_id=tournament_id)
 
 
-@router.get("/free-agents/{tournament_id}", response_model=list[TournamentFreeAgent])
+@router.get(
+    "/free-agents/{tournament_id}", response_model=list[TournamentFreeAgentRead]
+)
 def get_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),

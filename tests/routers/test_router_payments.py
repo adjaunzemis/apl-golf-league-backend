@@ -193,7 +193,7 @@ def test_post_league_dues_paypal_transaction(
             ],
         ),
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
 
     session.rollback()
     payments = {
@@ -311,7 +311,7 @@ def test_post_tournament_entry_fee_paypal_transaction(
             ],
         ),
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
 
     session.rollback()
     payments = {
@@ -360,8 +360,8 @@ def test_paypal_transaction_response_and_comment(
             items=[{"id": dues.id, "golfer_id": golfers[0].id, "type": "FLIGHT_DUES"}],
         ),
     )
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json() is None
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.content == b""
 
     session.rollback()
     session.expire_all()
@@ -403,7 +403,7 @@ def test_paypal_fee_for_existing_record_skips_tournament_lookup(
             items=[{"id": fee.id, "golfer_id": golfers[0].id, "type": "MEMBER_FEE"}],
         ),
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_204_NO_CONTENT
     session.rollback()
     session.expire_all()
     assert session.get(TournamentEntryFeePayment, fee.id).is_paid

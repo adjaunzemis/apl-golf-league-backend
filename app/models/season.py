@@ -8,6 +8,11 @@ class Season(APLGLBaseModel, table=True):
     is_active: bool = Field(False, description="True if this is the active season")
 
 
+class SeasonRead(APLGLBaseModel):
+    year: int
+    is_active: bool
+
+
 class SeasonCreate(APLGLBaseModel):
     year: int = Field(..., description="Year for this season")
 

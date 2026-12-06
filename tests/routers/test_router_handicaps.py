@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.models.golfer import Golfer, GolferAffiliation
+from app.models.handicap import HandicapIndex
 from app.models.qualifying_score import QualifyingScore, QualifyingScoreType
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
@@ -172,3 +173,35 @@ def test_create_qualifying_score_unknown_golfer_detail(client_admin: TestClient)
     assert response.json() == {
         "detail": "Qualifying score data invalid, no such golfer"
     }
+
+
+# --- Latest handicap index (#328) -------------------------------------------------
+
+
+def test_read_golfer_handicap_index(league, session: Session, client_unauthorized):
+    for round_id, day, index in [
+        (league.home_round_id, 1, 12.0),
+        (league.away_round_id, 2, 11.5),
+    ]:
+        session.add(
+            HandicapIndex(
+                golfer_id=league.home_golfer_id,
+                round_id=round_id,
+                date_posted=datetime(2024, 6, day, tzinfo=timezone.utc),
+                handicap_index=index,
+            )
+        )
+    session.commit()
+
+    response = client_unauthorized.get(f"/handicaps/{league.home_golfer_id}")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {
+        "golfer_id": league.home_golfer_id,
+        "handicap_index": 11.5,
+    }
+
+
+def test_read_golfer_handicap_index_without_history(league, client_unauthorized):
+    response = client_unauthorized.get(f"/handicaps/{league.home_golfer_id}")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": "No handicap history found for golfer"}

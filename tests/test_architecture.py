@@ -13,6 +13,7 @@ import ast
 import inspect
 import textwrap
 from pathlib import Path
+from typing import get_args, get_origin
 
 import pytest
 from fastapi.routing import APIRoute
@@ -208,25 +209,50 @@ def test_event_loop_checks_find_routes():
 # Every endpoint declares what it returns, so the OpenAPI document describes
 # the response and table models don't leak into responses unnoticed.
 
-# These return no body (null)
-WITHOUT_RESPONSE_MODEL = {
-    "POST /payments/dues",
-    "POST /payments/fees",
-}
-
 
 def test_endpoints_declare_response_models():
     missing = sorted(
         f"{method} {route.path}"
         for route in api_routes()
         for method in route.methods
-        if route.response_model is None
-        and route.status_code != 204
-        and f"{method} {route.path}" not in WITHOUT_RESPONSE_MODEL
+        if route.response_model is None and route.status_code != 204
     )
     assert missing == [], (
         "These endpoints have no response model; add response_model=... to the "
         "decorator:\n" + "\n".join(missing)
+    )
+
+
+def response_types(annotation) -> list:
+    """The annotation and every type nested in it (list[...], ... | None)."""
+    return [
+        annotation,
+        *(t for arg in get_args(annotation) for t in response_types(arg)),
+    ]
+
+
+SCALARS = {str, int, float, bool, type(None)}
+
+
+def is_api_schema(response_model) -> bool:
+    if any(hasattr(t, "__table__") for t in response_types(response_model)):
+        return False  # table models leak database fields into the API
+    if response_model is dict or get_origin(response_model) is dict:
+        return False  # lists are arrays; named fields belong in a model
+    if response_model in SCALARS:
+        return False  # a bare value can't grow new fields
+    args = set(get_args(response_model))
+    return get_origin(response_model) is list or not args or not args <= SCALARS
+
+
+def test_responses_are_api_schemas():
+    wrong = sorted(
+        f"{','.join(sorted(route.methods))} {route.path}: {route.response_model}"
+        for route in api_routes()
+        if route.response_model is not None and not is_api_schema(route.response_model)
+    )
+    assert wrong == [], "Respond with an APLGLBaseModel read schema: " + ", ".join(
+        wrong
     )
 
 

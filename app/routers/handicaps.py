@@ -14,7 +14,12 @@ from sqlmodel import Session
 from app.database import handicaps as db_handicap
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.base import APLGLBaseModel
-from app.models.handicap import HandicapIndexData, ScoringRecordRound
+from app.models.handicap import (
+    GolferHandicapIndex,
+    HandicapIndexData,
+    HandicapUpdateStarted,
+    ScoringRecordRound,
+)
 from app.models.qualifying_score import (
     QualifyingScoreCreate,
     QualifyingScoreRead,
@@ -158,11 +163,14 @@ def delete_qualifying_score(
     handicaps_service.delete_qualifying_score(session, qualifying_score_id)
 
 
-@router.get("/{golfer_id}", response_model=float | None)
+@router.get("/{golfer_id}", response_model=GolferHandicapIndex)
 def get_golfer_handicap_index(
     *, session: Session = Depends(get_sql_db_session), golfer_id: int
 ):
-    return handicaps_service.get_latest_handicap_index(session, golfer_id)
+    return GolferHandicapIndex(
+        golfer_id=golfer_id,
+        handicap_index=handicaps_service.get_latest_handicap_index(session, golfer_id),
+    )
 
 
 @router.get("/scoring-record-rounds/{golfer_id}")
@@ -185,13 +193,17 @@ class UpdateHandicapsRequest(APLGLBaseModel):
     dry_run: bool = False
 
 
-@router.post("/update-handicaps")
+@router.post(
+    "/update-handicaps",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=HandicapUpdateStarted,
+)
 def update_handicaps(
     request: UpdateHandicapsRequest,
     background_tasks: BackgroundTasks,
     session: Session = Depends(get_sql_db_session),
     current_user: User = Depends(get_current_active_user),
-) -> str:
+):
     if not current_user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -212,4 +224,10 @@ def update_handicaps(
         force_update=request.force_update,
         dry_run=request.dry_run,
     )
-    return f"Initiated {'(dry-run)' if request.dry_run else ''} handicap update ending {update_end} (prior end {prior_update_end}"
+    return HandicapUpdateStarted(
+        golfer_id=request.golfer_id,
+        update_end=update_end,
+        prior_update_end=prior_update_end,
+        force_update=request.force_update,
+        dry_run=request.dry_run,
+    )

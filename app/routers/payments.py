@@ -119,12 +119,12 @@ def read_league_dues_payment_data_for_year(
     ]
 
 
-@router.post("/dues")
+@router.post("/dues", status_code=HTTPStatus.NO_CONTENT)
 def post_league_dues_paypal_transaction(
     *,
     session: Session = Depends(get_sql_db_session),
     transaction: LeagueDuesPaypalTransaction = Body(...),
-):
+) -> None:
     # Every error becomes a generic 500 (#317)
     try:
         payments_service.record_league_dues_paypal_transaction(session, transaction)
@@ -213,12 +213,12 @@ def read_tournament_entry_fee_payment_data(
     ]
 
 
-@router.post("/fees")
+@router.post("/fees", status_code=HTTPStatus.NO_CONTENT)
 def post_tournament_entry_fee_paypal_transaction(
     *,
     session: Session = Depends(get_sql_db_session),
     transaction: TournamentEntryFeePaypalTransaction = Body(...),
-):
+) -> None:
     # Every error becomes a generic 500 (#317)
     try:
         payments_service.record_tournament_entry_fee_paypal_transaction(

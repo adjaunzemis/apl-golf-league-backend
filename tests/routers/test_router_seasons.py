@@ -1,8 +1,11 @@
+from datetime import datetime, timezone
+
 import pytest
 from fastapi import status
 from sqlmodel import Session, select
 
 from app.models.season import Season
+from tests.scoring_records import ScoringRecord
 
 
 @pytest.fixture()
@@ -146,3 +149,24 @@ def test_set_active_season_commits(session_with_seasons: Session, client_admin):
         s.year for s in session_with_seasons.exec(select(Season)).all() if s.is_active
     ]
     assert active == [2025]
+
+
+# --- Statistics (#328) ----------------------------------------------------------
+
+
+def test_get_season_statistics(session: Session, client_unauthorized):
+    record = ScoringRecord(session)
+    for month, differential in ((5, 20.0), (6, 30.0), (7, 5.0)):
+        record.add_round(datetime(2024, month, 1, tzinfo=timezone.utc), differential)
+
+    response = client_unauthorized.get("/seasons/2024/statistics")
+    assert response.status_code == status.HTTP_200_OK
+    (golfer_stats,) = response.json()
+    assert golfer_stats["golfer_id"] == record.golfer.id
+    assert golfer_stats["rounds_played"] == 3
+
+
+def test_get_season_statistics_empty(session: Session, client_unauthorized):
+    response = client_unauthorized.get("/seasons/2024/statistics")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == []

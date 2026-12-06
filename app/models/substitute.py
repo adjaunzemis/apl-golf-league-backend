@@ -20,3 +20,7 @@ class Substitute(SubstituteBase, table=True):
 
 class SubstituteCreate(SubstituteBase):
     pass
+
+
+class SubstituteRead(SubstituteBase):
+    pass

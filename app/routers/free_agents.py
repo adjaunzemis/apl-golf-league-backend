@@ -4,14 +4,20 @@ from sqlmodel import Session
 
 from app.database import free_agents as db_free_agents
 from app.dependencies import get_current_active_user, get_sql_db_session
-from app.models.flight import FlightFreeAgent, FlightFreeAgentCreate
-from app.models.tournament import TournamentFreeAgent, TournamentFreeAgentCreate
+from app.models.flight import (
+    FlightFreeAgentCreate,
+    FlightFreeAgentRead,
+)
+from app.models.tournament import (
+    TournamentFreeAgentCreate,
+    TournamentFreeAgentRead,
+)
 from app.models.user import User
 
 router = APIRouter(prefix="/free-agents", tags=["Free Agents"])
 
 
-@router.get("/flight/", response_model=list[FlightFreeAgent])
+@router.get("/flight/", response_model=list[FlightFreeAgentRead])
 def get_flight_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -21,7 +27,7 @@ def get_flight_free_agents(
 
 
 @router.post(
-    "/flight/", status_code=status.HTTP_201_CREATED, response_model=FlightFreeAgent
+    "/flight/", status_code=status.HTTP_201_CREATED, response_model=FlightFreeAgentRead
 )
 def create_flight_free_agent(
     *,
@@ -67,7 +73,7 @@ def delete_flight_free_agent(
     session.commit()
 
 
-@router.get("/tournament/", response_model=list[TournamentFreeAgent])
+@router.get("/tournament/", response_model=list[TournamentFreeAgentRead])
 def get_tournament_free_agents(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -81,7 +87,7 @@ def get_tournament_free_agents(
 @router.post(
     "/tournament/",
     status_code=status.HTTP_201_CREATED,
-    response_model=TournamentFreeAgent,
+    response_model=TournamentFreeAgentRead,
 )
 def create_tournament_free_agent(
     *,

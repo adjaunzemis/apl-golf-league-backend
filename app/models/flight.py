@@ -155,5 +155,9 @@ class FlightFreeAgentCreate(FlightFreeAgentBase):
     pass
 
 
+class FlightFreeAgentRead(FlightFreeAgentBase):
+    pass
+
+
 class FlightFreeAgentGolfer(FlightGolfer):
     cadence: FlightFreeAgentCadence
