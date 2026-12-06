@@ -65,7 +65,7 @@ def create_flight(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to create flights",
         )
 
@@ -82,7 +82,7 @@ def update_flight(
 ):
     if not (current_user.edit_flights or current_user.is_admin):
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to update flights",
         )
 
@@ -98,7 +98,7 @@ def delete_flight(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to delete flights",
         )
     flights_service.delete_flight(session, flight_id)
@@ -195,7 +195,7 @@ def move_team(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="User not authorized to move teams between flights",
         )
 
@@ -238,7 +238,7 @@ def initialize_schedule(
 ):
     if not (current_user.edit_flights or current_user.is_admin):
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to initialize flight schedules",
         )
 

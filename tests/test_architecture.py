@@ -227,3 +227,56 @@ def test_endpoints_declare_response_models():
         "These endpoints have no response model; add response_model=... to the "
         "decorator:\n" + "\n".join(missing)
     )
+
+
+# --- Status codes (#328) ---------------------------------------------------------
+
+# 401 means "not logged in": a missing, invalid or expired token, or a wrong
+# password. A logged-in user who may not do something gets 403.
+LOGIN_FAILURES = {
+    ("app/routers/users.py", "Incorrect username or password"),
+    ("app/routers/users.py", "Incorrect username or old password"),
+}
+
+
+def find_401_details(source: str) -> list[str]:
+    """The detail of every HTTPException raised with status 401."""
+    details = []
+    for node in ast.walk(ast.parse(source)):
+        if not (
+            isinstance(node, ast.Call)
+            and getattr(node.func, "id", "") == "HTTPException"
+        ):
+            continue
+        keywords = {kw.arg: kw.value for kw in node.keywords}
+        code = ast.unparse(keywords.get("status_code", ast.Constant(None)))
+        if "401" in code or "UNAUTHORIZED" in code:
+            detail = keywords.get("detail")
+            details.append(
+                detail.value
+                if isinstance(detail, ast.Constant)
+                else ast.unparse(detail)
+            )
+    return details
+
+
+def test_permission_errors_are_403():
+    unexpected = [
+        (path.relative_to(ROOT).as_posix(), detail)
+        for path in sorted((ROOT / "app/routers").glob("*.py"))
+        for detail in find_401_details(path.read_text(encoding="utf-8"))
+        if (path.relative_to(ROOT).as_posix(), detail) not in LOGIN_FAILURES
+    ]
+    assert unexpected == [], "Use 403 for permission errors: " + repr(unexpected)
+
+
+def test_find_401_details():
+    source = textwrap.dedent(
+        """
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="a")
+        raise HTTPException(status_code=HTTPStatus.UNAUTHORIZED, detail=f"b {x}")
+        raise HTTPException(status_code=401, detail="c")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="d")
+        """
+    )
+    assert find_401_details(source) == ["a", "f'b {x}'", "c"]

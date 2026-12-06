@@ -81,7 +81,7 @@ def test_update_flight_edit_flights_permission(
     response = client_non_admin.put(
         f"/flights/{league.flight_id}", json=flight_payload(id=league.flight_id)
     )
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_delete_flight_not_found(client_admin: TestClient):
@@ -184,7 +184,7 @@ def test_move_team(movable: dict, session: Session, client_admin: TestClient):
 
 def test_move_team_unauthorized(movable: dict, client_non_admin: TestClient):
     response = move(client_non_admin, movable["team_id"], movable["flight_id"])
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_move_team_not_found(movable: dict, client_admin: TestClient):

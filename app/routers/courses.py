@@ -37,7 +37,7 @@ def create_course(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to create courses",
         )
     return courses_service.create_course(session, course_data)
@@ -53,7 +53,7 @@ def update_course(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to update courses",
         )
     return courses_service.update_course(session, course_id, course_data)
@@ -68,7 +68,7 @@ def delete_course(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail="User not authorized to delete courses",
         )
     courses_service.delete_course(session, course_id)

@@ -48,7 +48,7 @@ def delete_substitute(
 ) -> Substitute | None:
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient privileges to delete substitute",
         )
     substitute_db = db_substitutes.delete_substitute(

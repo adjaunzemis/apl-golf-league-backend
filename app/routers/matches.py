@@ -53,7 +53,7 @@ def create_match(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail=f"User '{current_user.name}' not authorized to create matches",
         )
 
@@ -75,7 +75,7 @@ def update_match(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail=f"User '{current_user.name}' not authorized to update matches",
         )
 
@@ -91,7 +91,7 @@ def delete_match(
 ):
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail=f"User '{current_user.name}' not authorized to delete matches",
         )
 
@@ -108,7 +108,7 @@ def post_match_rounds(
 ):
     if not (current_user.is_admin or current_user.edit_flights):
         raise HTTPException(
-            status_code=HTTPStatus.UNAUTHORIZED,
+            status_code=HTTPStatus.FORBIDDEN,
             detail=f"User '{current_user.name}' not authorized to enter match scores",
         )
     # Admins may correct scores in a locked flight

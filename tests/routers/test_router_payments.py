@@ -142,7 +142,7 @@ def test_read_league_dues_payment_data_requires_permission(
     dues, client_admin: TestClient
 ):
     response = client_admin.get("/payments/dues/data", params={"year": 2024})
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_update_league_dues_payment(
@@ -168,7 +168,7 @@ def test_update_league_dues_payment_not_found(client_treasurer: TestClient):
 
 def test_update_league_dues_payment_requires_permission(dues, client_admin: TestClient):
     response = client_admin.patch(f"/payments/dues/{dues.id}", json={"is_paid": True})
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_post_league_dues_paypal_transaction(
@@ -269,7 +269,7 @@ def test_read_tournament_entry_fee_payment_data_requires_permission(
     fee, tournament, client_admin: TestClient
 ):
     response = client_admin.get(f"/payments/fees/data/{tournament.id}")
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_update_tournament_entry_fee_payment(

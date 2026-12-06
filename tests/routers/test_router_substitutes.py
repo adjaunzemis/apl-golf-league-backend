@@ -69,7 +69,7 @@ def test_delete_substitute_unauthorized(session_with_substitutes, client_unautho
 
 def test_delete_substitute_non_admin(session_with_substitutes, client_non_admin):
     response = client_non_admin.delete("/substitutes/?flight_id=1&golfer_id=2")
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_delete_substitute(session_with_substitutes, client_admin):

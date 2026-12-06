@@ -104,7 +104,7 @@ def test_initialize_schedule_requires_permission(flight_id: int, client_non_admi
         "/flights/initialize-schedule", json={"flight_id": flight_id, "dry_run": True}
     )
 
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
     assert response.json()["detail"] == (
         "User not authorized to initialize flight schedules"
     )
@@ -175,7 +175,7 @@ def test_update_handicaps_non_admin(record: ScoringRecord, client_non_admin):
         "/handicaps/update-handicaps", json=update_request()
     )
 
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_update_handicaps_requires_login(record: ScoringRecord, client_unauthorized):

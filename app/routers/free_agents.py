@@ -51,7 +51,7 @@ def delete_flight_free_agent(
 ) -> FlightFreeAgent | None:
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient privileges to delete free agent",
         )
     free_agent_db = db_free_agents.delete_flight_free_agent(
@@ -108,7 +108,7 @@ def delete_tournament_free_agent(
 ) -> TournamentFreeAgent | None:
     if not current_user.is_admin:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient privileges to delete free agent",
         )
     free_agent_db = db_free_agents.delete_tournament_free_agent(

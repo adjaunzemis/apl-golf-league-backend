@@ -156,7 +156,7 @@ def test_read_current_user_invalid_token(users, client_unauthorized: TestClient)
 def test_read_current_user_disabled(users, client_unauthorized: TestClient):
     headers = token_for(client_unauthorized, "disabled", "disabled-password")
     response = client_unauthorized.get("/users/me", headers=headers)
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.status_code == status.HTTP_403_FORBIDDEN
     assert response.json()["detail"] == "Inactive user"
 
 
@@ -278,7 +278,7 @@ def test_change_other_users_password_not_allowed(users, client_unauthorized):
     response = change_password(
         client_unauthorized, headers, "bob", "bob-password", "new-password"
     )
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
     assert response.json()["detail"] == "Unauthorized password change"
     assert login(client_unauthorized, "bob", "bob-password").status_code == 200
 

@@ -103,7 +103,7 @@ def test_delete_flight_free_agent_non_admin(
     session_with_flight_free_agents, client_non_admin
 ):
     response = client_non_admin.delete("/free-agents/flight/?flight_id=1&golfer_id=2")
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_delete_flight_free_agent(session_with_flight_free_agents, client_admin):
@@ -224,7 +224,7 @@ def test_delete_tournament_free_agent_non_admin(
     response = client_non_admin.delete(
         "/free-agents/tournament/?tournament_id=1&golfer_id=2"
     )
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_delete_tournament_free_agent(
