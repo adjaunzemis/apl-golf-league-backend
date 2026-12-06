@@ -17,12 +17,21 @@ from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from tests.league_fixture import League
 
 
+# Rounds are named by their position in the created list; None is an id that
+# doesn't exist
 @pytest.mark.usefixtures("base_records")
 @pytest.mark.parametrize(
-    "num_rounds, query_ids", [(1, [1]), (3, [2, 3]), (5, [10]), (5, [2, 10])]
+    "num_rounds, queried, found",
+    [
+        (1, [0], [0]),
+        (3, [1, 2], [1, 2]),
+        (5, [None], []),
+        (5, [1, None], [1]),
+    ],
 )
-def test_get_rounds_by_id(session: Session, num_rounds: int, query_ids: list[int]):
-    # Initialize database with round entries
+def test_get_rounds_by_id(
+    session: Session, num_rounds: int, queried: list[int | None], found: list[int]
+):
     rounds: list[Round] = []
     for _ in range(num_rounds):
         rnd = Round(
@@ -34,18 +43,12 @@ def test_get_rounds_by_id(session: Session, num_rounds: int, query_ids: list[int
         )
         session.add(rnd)
         rounds.append(rnd)
+    session.flush()
 
-    # Get rounds from database
+    query_ids = [99999 if n is None else rounds[n].id for n in queried]
     rounds_db = db_rounds.get_rounds_by_id(session=session, round_ids=query_ids)
 
-    # Assert returned rounds are correct based on query
-    for round_db in rounds_db:
-        assert round_db.id in query_ids
-    for query_id in query_ids:
-        if query_id <= num_rounds:
-            assert any(round_db.id == query_id for round_db in rounds_db)
-        else:
-            assert all(round_db.id != query_id for round_db in rounds_db)
+    assert sorted(r.id for r in rounds_db) == sorted(rounds[n].id for n in found)
 
 
 def _score_differential(rating: float, slope: int, adjusted_gross: int) -> float:

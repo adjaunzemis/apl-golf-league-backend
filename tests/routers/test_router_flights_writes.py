@@ -39,7 +39,9 @@ def flight_payload(**overrides) -> dict:
 def test_update_flight(league: League, session: Session, client_admin: TestClient):
     response = client_admin.put(
         f"/flights/{league.flight_id}",
-        json=flight_payload(id=league.flight_id, name="Renamed", weeks=12),
+        json=flight_payload(
+            id=league.flight_id, course_id=league.course_id, name="Renamed", weeks=12
+        ),
     )
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["name"] == "Renamed"
@@ -60,13 +62,14 @@ def test_update_flight_missing_division(league: League, client_admin: TestClient
         f"/flights/{league.flight_id}",
         json=flight_payload(
             id=league.flight_id,
+            course_id=league.course_id,
             divisions=[
                 {
                     "id": 99999,
                     "name": "Ghost",
                     "gender": "MENS",
-                    "primary_tee_id": 1,
-                    "secondary_tee_id": 2,
+                    "primary_tee_id": league.mens_tee_id,
+                    "secondary_tee_id": league.ladies_tee_id,
                 }
             ],
         ),
@@ -242,14 +245,15 @@ def test_update_flight_saves_nothing_when_division_missing(
         f"/flights/{league.flight_id}",
         json=flight_payload(
             id=league.flight_id,
+            course_id=league.course_id,
             name="Should not be saved",
             divisions=[
                 {
                     "id": 99999,
                     "name": "Ghost",
                     "gender": "MENS",
-                    "primary_tee_id": 1,
-                    "secondary_tee_id": 2,
+                    "primary_tee_id": league.mens_tee_id,
+                    "secondary_tee_id": league.ladies_tee_id,
                 }
             ],
         ),

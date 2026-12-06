@@ -28,7 +28,9 @@ def tournament_payload(**overrides) -> dict:
 def test_update_tournament(league: League, session: Session, client_admin):
     response = client_admin.put(
         f"/tournaments/{league.tournament_id}",
-        json=tournament_payload(id=league.tournament_id, name="Renamed"),
+        json=tournament_payload(
+            id=league.tournament_id, course_id=league.course_id, name="Renamed"
+        ),
     )
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["name"] == "Renamed"
@@ -49,13 +51,14 @@ def test_update_tournament_missing_division(league: League, client_admin):
         f"/tournaments/{league.tournament_id}",
         json=tournament_payload(
             id=league.tournament_id,
+            course_id=league.course_id,
             divisions=[
                 {
                     "id": 99999,
                     "name": "Ghost",
                     "gender": "MENS",
-                    "primary_tee_id": 1,
-                    "secondary_tee_id": 2,
+                    "primary_tee_id": league.mens_tee_id,
+                    "secondary_tee_id": league.ladies_tee_id,
                 }
             ],
         ),
@@ -271,14 +274,15 @@ def test_update_tournament_saves_nothing_when_division_missing(
         f"/tournaments/{league.tournament_id}",
         json=tournament_payload(
             id=league.tournament_id,
+            course_id=league.course_id,
             name="Should not be saved",
             divisions=[
                 {
                     "id": 99999,
                     "name": "Ghost",
                     "gender": "MENS",
-                    "primary_tee_id": 1,
-                    "secondary_tee_id": 2,
+                    "primary_tee_id": league.mens_tee_id,
+                    "secondary_tee_id": league.ladies_tee_id,
                 }
             ],
         ),

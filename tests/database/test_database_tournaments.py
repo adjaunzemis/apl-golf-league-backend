@@ -119,8 +119,8 @@ def test_upsert_tournament_creates_with_divisions(session: Session, league: Leag
                 DivisionCreate(
                     name="New",
                     gender=TeeGender.MENS,
-                    primary_tee_id=1,
-                    secondary_tee_id=2,
+                    primary_tee_id=league.mens_tee_id,
+                    secondary_tee_id=league.ladies_tee_id,
                 )
             ],
         ),
@@ -133,7 +133,10 @@ def test_upsert_tournament_updates(session: Session, league: League):
     tournament = db_tournaments.upsert_tournament(
         session,
         TournamentCreate(
-            id=league.tournament_id, name="Renamed", year=2024, course_id=1
+            id=league.tournament_id,
+            name="Renamed",
+            year=2024,
+            course_id=league.course_id,
         ),
     )
     assert tournament.name == "Renamed"
@@ -142,7 +145,8 @@ def test_upsert_tournament_updates(session: Session, league: League):
 def test_upsert_tournament_missing_records(session: Session, league: League):
     with pytest.raises(NotFoundError, match=r"Tournament \(id=99999\) not found"):
         db_tournaments.upsert_tournament(
-            session, TournamentCreate(id=99999, name="X", year=2024, course_id=1)
+            session,
+            TournamentCreate(id=99999, name="X", year=2024, course_id=league.course_id),
         )
     with pytest.raises(NotFoundError, match=r"Division \(id=99999\) not found"):
         db_tournaments.upsert_tournament(
@@ -151,14 +155,14 @@ def test_upsert_tournament_missing_records(session: Session, league: League):
                 id=league.tournament_id,
                 name="X",
                 year=2024,
-                course_id=1,
+                course_id=league.course_id,
                 divisions=[
                     DivisionCreate(
                         id=99999,
                         name="New",
                         gender=TeeGender.MENS,
-                        primary_tee_id=1,
-                        secondary_tee_id=2,
+                        primary_tee_id=league.mens_tee_id,
+                        secondary_tee_id=league.ladies_tee_id,
                     )
                 ],
             ),
@@ -183,7 +187,9 @@ def test_delete_tournament(session: Session, league: League):
 def test_tournament_writes_do_not_commit(session: Session, league: League):
     db_tournaments.upsert_tournament(
         session,
-        TournamentCreate(id=league.tournament_id, name="X", year=2024, course_id=1),
+        TournamentCreate(
+            id=league.tournament_id, name="X", year=2024, course_id=league.course_id
+        ),
     )
     session.rollback()
     session.expire_all()
