@@ -6,7 +6,6 @@ from sqlmodel import Session, select
 
 from app.exceptions import (
     ConflictError,
-    NotAcceptableError,
     NotFoundError,
     ValidationError,
 )
@@ -192,9 +191,7 @@ def test_post_rounds_locked(league: League, session: Session):
     tournament.locked = True
     session.add(tournament)
     session.commit()
-    with pytest.raises(
-        NotAcceptableError, match="'Test Tournament \\(2024\\)' is locked"
-    ):
+    with pytest.raises(ConflictError, match="'Test Tournament \\(2024\\)' is locked"):
         tournaments_service.post_rounds(session, rounds_input(session, league))
 
 

@@ -27,7 +27,7 @@ Defines architecture, conventions, and expectations for backend development.
 - Validate inputs at boundary
 - Return consistent response models
 - Use proper HTTP status codes
-- Errors: repositories and services raise `app.exceptions` errors (`NotFoundError` 404, `ValidationError` 400, `ConflictError` 409, and, kept for API compatibility, `NotAcceptableError` 406 when a record's state blocks the change, e.g. a locked tournament, and `UnprocessableError` 422). A global handler (`app/exception_handlers.py`) turns them into `{"detail": ...}` responses, so routers don't catch them to convert. Routers still raise `HTTPException` for authorization and request-level checks
+- Errors: repositories and services raise `app.exceptions` errors (`ValidationError` 400, `ForbiddenError` 403, `NotFoundError` 404, `ConflictError` 409). A global handler (`app/exception_handlers.py`) turns them into `{"detail": ...}` responses, so routers don't catch them to convert. Routers still raise `HTTPException` for authorization and request-level checks
 
 ### Response standard (#328)
 New and changed endpoints follow this. Existing endpoints are moved to it in small PRs, because each change alters the API contract; list the changes for the frontend in the PR.
@@ -44,7 +44,6 @@ New and changed endpoints follow this. Existing endpoints are moved to it in sma
 
 - Declare `response_model` (or `status_code=204`) on every endpoint. No untyped `dict`, bare scalars or strings: wrap them in a model. Never return table models.
 - Errors use `{"detail": "<message>"}`: 400 business rule broken (`ValidationError`), 401 not logged in or bad token, 403 logged in but not allowed, 404 missing record (`NotFoundError`), 409 conflicts with current state, e.g. duplicate, already submitted, locked (`ConflictError`), 422 malformed request body (FastAPI validation only), 500 unexpected only.
-- 406 (`NotAcceptableError`) and the service-raised 422 (`UnprocessableError`) remain only until their endpoints are migrated; don't use them in new code.
 - Permission checks in routers raise `HTTPException(status_code=403)`; `tests/test_architecture.py` fails on a 401 other than a login failure.
 
 ---

@@ -13,9 +13,8 @@ from app.exception_handlers import register_exception_handlers
 from app.exceptions import (
     AppError,
     ConflictError,
-    NotAcceptableError,
+    ForbiddenError,
     NotFoundError,
-    UnprocessableError,
     ValidationError,
 )
 from app.models.season import Season
@@ -32,8 +31,7 @@ def client() -> Iterator[TestClient]:
             "not-found": NotFoundError("Track (id=5) not found"),
             "validation": ValidationError("Week must be between 1 and 18"),
             "conflict": ConflictError("Team name already taken"),
-            "locked": NotAcceptableError("Flight 'A (2024)' is locked"),
-            "unprocessable": UnprocessableError("Golfer already assigned"),
+            "forbidden": ForbiddenError("Sign-up for flight 'A (2024)' is closed"),
             "other": RuntimeError("unexpected"),
         }
         raise errors[kind]
@@ -48,11 +46,10 @@ def client() -> Iterator[TestClient]:
         ("not-found", status.HTTP_404_NOT_FOUND, "Track (id=5) not found"),
         ("validation", status.HTTP_400_BAD_REQUEST, "Week must be between 1 and 18"),
         ("conflict", status.HTTP_409_CONFLICT, "Team name already taken"),
-        ("locked", status.HTTP_406_NOT_ACCEPTABLE, "Flight 'A (2024)' is locked"),
         (
-            "unprocessable",
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Golfer already assigned",
+            "forbidden",
+            status.HTTP_403_FORBIDDEN,
+            "Sign-up for flight 'A (2024)' is closed",
         ),
     ],
 )
@@ -78,8 +75,7 @@ def test_domain_errors_are_also_builtin_errors():
             NotFoundError,
             ValidationError,
             ConflictError,
-            NotAcceptableError,
-            UnprocessableError,
+            ForbiddenError,
         )
     )
 

@@ -9,7 +9,7 @@ from app.database import courses as db_courses
 from app.database import golfers as db_golfers
 from app.database import rounds as db_rounds
 from app.database.handicaps import get_handicap_system_for_year
-from app.exceptions import NotFoundError, UnprocessableError, ValidationError
+from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.hole import Hole
 from app.models.hole_result import (
     HoleResult,
@@ -284,7 +284,7 @@ def _get_single_golfer_link(session: Session, round_id: int, golfer_id: int):
 
     links = db_rounds.get_round_golfer_links(session, round_id)
     if len(links) != 1:
-        raise UnprocessableError(f"Expected 1 round-golfer link, found {len(links)}")
+        raise ConflictError(f"Expected 1 round-golfer link, found {len(links)}")
     return round_db, links[0]
 
 
@@ -292,7 +292,7 @@ def replace_round_golfer(session: Session, round_id: int, golfer_id: int) -> Rou
     """Moves a single-golfer round to another golfer, keeping the playing handicap."""
     round_db, link = _get_single_golfer_link(session, round_id, golfer_id)
     if link.golfer_id == golfer_id:
-        raise UnprocessableError("Golfer already assigned to this round")
+        raise ConflictError("Golfer already assigned to this round")
 
     db_rounds.replace_round_golfer(session, link, golfer_id)
     session.commit()
@@ -307,9 +307,9 @@ def update_playing_handicap(
     the handicap system of the year it was played."""
     round_db, link = _get_single_golfer_link(session, round_id, golfer_id)
     if link.golfer_id != golfer_id:
-        raise UnprocessableError("Golfer is not assigned to this round")
+        raise ValidationError("Golfer is not assigned to this round")
     if link.playing_handicap == playing_handicap:
-        raise UnprocessableError(f"Playing handicap is already {link.playing_handicap}")
+        raise ConflictError(f"Playing handicap is already {link.playing_handicap}")
 
     handicap_system = get_handicap_system_for_year(round_db.date_played.year)
     for hole_result_data in db_rounds.get_hole_results_for_rounds(

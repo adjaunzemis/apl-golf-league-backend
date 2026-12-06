@@ -172,7 +172,7 @@ def test_post_tournament_rounds_locked(league: League, session: Session, client_
     response = client_admin.post(
         "/tournaments/rounds", json=rounds_payload(session, league)
     )
-    assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
+    assert response.status_code == status.HTTP_409_CONFLICT
     assert response.json()["detail"] == "Tournament 'Test Tournament (2024)' is locked"
 
 

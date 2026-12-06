@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 import pytest
 from sqlmodel import Session, select
 
-from app.exceptions import NotFoundError, UnprocessableError, ValidationError
+from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult, HoleResultUpdate
 from app.models.round import (
@@ -209,7 +209,7 @@ def test_replace_round_golfer(league: League, session: Session):
 
 
 def test_replace_round_golfer_same_golfer(league: League, session: Session):
-    with pytest.raises(UnprocessableError, match="already assigned"):
+    with pytest.raises(ConflictError, match="already assigned"):
         rounds_service.replace_round_golfer(
             session, league.home_round_id, league.home_golfer_id
         )
@@ -232,8 +232,8 @@ def test_update_playing_handicap_rescores_holes(league: League, session: Session
     "golfer_key, handicap, error, detail",
     [
         ("missing", 3, NotFoundError, "Golfer not found"),
-        ("away_golfer_id", 3, UnprocessableError, "not assigned to this round"),
-        ("home_golfer_id", 4, UnprocessableError, "already 4"),
+        ("away_golfer_id", 3, ValidationError, "not assigned to this round"),
+        ("home_golfer_id", 4, ConflictError, "already 4"),
     ],
 )
 def test_update_playing_handicap_rejected(

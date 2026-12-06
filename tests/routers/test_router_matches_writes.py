@@ -222,7 +222,7 @@ def test_post_match_rounds_wrong_week(league, open_match, session, client_admin)
     payload = match_rounds_payload(session, league, open_match)
     payload["week"] = 9
     response = post_rounds(client_admin, payload)
-    assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert response.json()["detail"] == (
         "Match input (week=9) does not match database (week=4)"
     )
@@ -239,7 +239,7 @@ def test_post_match_rounds_flight_not_found(league, open_match, session, client_
 def test_post_match_rounds_already_submitted(league: League, session, client_admin):
     match = session.get(Match, league.match_id)
     response = post_rounds(client_admin, match_rounds_payload(session, league, match))
-    assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
+    assert response.status_code == status.HTTP_409_CONFLICT
     assert response.json()["detail"] == (
         f"Rounds already submitted for match (id={league.match_id})"
     )
@@ -322,7 +322,7 @@ def test_post_match_rounds_locked_flight(
     response = post_rounds(
         client_flight_editor, match_rounds_payload(session, league, open_match)
     )
-    assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
+    assert response.status_code == status.HTTP_409_CONFLICT
     assert response.json() == {"detail": "Flight 'Test Flight (2024)' is locked"}
     session.rollback()
     assert (

@@ -13,7 +13,6 @@ from app.database import tournaments as db_tournaments
 from app.database.handicaps import get_handicap_system_for_year
 from app.exceptions import (
     ConflictError,
-    NotAcceptableError,
     NotFoundError,
     ValidationError,
 )
@@ -106,7 +105,7 @@ def post_rounds(
     again changes nothing; one that puts a golfer in a second round on the tee
     raises ConflictError. All rounds are committed together, so an error leaves
     nothing behind. Raises NotFoundError for a missing record, ValidationError
-    for a round without golfers or listing one twice, and NotAcceptableError if
+    for a round without golfers or listing one twice, and ConflictError if
     the tournament is locked.
     """
     ahs = APLHandicapSystem()
@@ -116,7 +115,7 @@ def post_rounds(
             f"Tournament (id={tournament_input.tournament_id}) not found"
         )
     if tournament_db.locked:
-        raise NotAcceptableError(
+        raise ConflictError(
             f"Tournament '{tournament_db.name} ({tournament_db.year})' is locked"
         )
 

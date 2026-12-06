@@ -1,7 +1,7 @@
 import pytest
 from sqlmodel import Session, select
 
-from app.exceptions import NotFoundError, UnprocessableError
+from app.exceptions import ConflictError, NotFoundError
 from app.models.season import Season, SeasonCreate
 from app.services import seasons as seasons_service
 
@@ -24,7 +24,7 @@ def test_create_season_commits(seasons, session: Session):
 
 
 def test_create_existing_season(seasons, session: Session):
-    with pytest.raises(UnprocessableError, match="Unable to create season"):
+    with pytest.raises(ConflictError, match="Season 2024 already exists"):
         seasons_service.create_season(session, SeasonCreate(year=2024))
 
 
@@ -45,7 +45,13 @@ def test_delete_season_commits(seasons, session: Session):
     assert session.get(Season, 2025) is None
 
 
-@pytest.mark.parametrize("year", [1999, 2024])  # unknown, active
-def test_delete_season_rejected(seasons, session: Session, year: int):
-    with pytest.raises(UnprocessableError, match="Unable to delete season"):
-        seasons_service.delete_season(session, year)
+def test_delete_unknown_season(seasons, session: Session):
+    with pytest.raises(NotFoundError, match="Season not found"):
+        seasons_service.delete_season(session, 1999)
+
+
+def test_delete_active_season(seasons, session: Session):
+    with pytest.raises(ConflictError, match="Season 2024 is active"):
+        seasons_service.delete_season(session, 2024)
+    session.rollback()
+    assert session.get(Season, 2024) is not None
