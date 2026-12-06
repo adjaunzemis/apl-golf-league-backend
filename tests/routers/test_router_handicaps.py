@@ -179,12 +179,15 @@ def test_create_qualifying_score_unknown_golfer_detail(client_admin: TestClient)
 
 
 def test_read_golfer_handicap_index(league, session: Session, client_unauthorized):
-    for round_id, index in [(league.home_round_id, 12.0), (league.away_round_id, 11.5)]:
+    for round_id, day, index in [
+        (league.home_round_id, 1, 12.0),
+        (league.away_round_id, 2, 11.5),
+    ]:
         session.add(
             HandicapIndex(
                 golfer_id=league.home_golfer_id,
                 round_id=round_id,
-                date_posted=datetime(2024, 6, round_id, tzinfo=timezone.utc),
+                date_posted=datetime(2024, 6, day, tzinfo=timezone.utc),
                 handicap_index=index,
             )
         )
