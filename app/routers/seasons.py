@@ -33,7 +33,7 @@ def get_season_by_year(
     return season_db
 
 
-@router.post("/", response_model=Season)
+@router.post("/", status_code=status.HTTP_201_CREATED, response_model=Season)
 def create_season(
     *,
     session: Session = Depends(get_sql_db_session),

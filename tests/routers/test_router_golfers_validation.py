@@ -72,7 +72,7 @@ def test_create_golfer_formats_name(
     session: Session, client_unauthorized: TestClient, name: str, stored: str
 ):
     response = client_unauthorized.post("/golfers/", json=golfer_json(name))
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     assert response.json()["name"] == stored
 
     session.rollback()
@@ -116,7 +116,7 @@ def test_create_golfer_somewhat_similar_name_allowed(
 
     # 0.75 similar: below the 0.9 block threshold
     response = client_unauthorized.post("/golfers/", json=golfer_json("Jane Doe"))
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     assert golfer_names(session) == ["Jane Doe", "John Doe"]
 
 

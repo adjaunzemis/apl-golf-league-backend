@@ -37,7 +37,7 @@ def read_rounds(
     return rounds_service.get_rounds(session, golfer_id=golfer_id, year=year)
 
 
-@router.post("/", response_model=RoundRead)
+@router.post("/", status_code=status.HTTP_201_CREATED, response_model=RoundRead)
 def create_round(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -83,7 +83,9 @@ def read_hole_results(
     return db_rounds.get_hole_results(session, offset=offset, limit=limit)
 
 
-@router.post("/hole_results/", response_model=HoleResultRead)
+@router.post(
+    "/hole_results/", status_code=status.HTTP_201_CREATED, response_model=HoleResultRead
+)
 def create_hole_result(
     *,
     session: Session = Depends(get_sql_db_session),

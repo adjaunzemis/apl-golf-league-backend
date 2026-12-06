@@ -55,7 +55,7 @@ def read_flight(*, session: Session = Depends(get_sql_db_session), flight_id: in
     return flights_service.get_flight_data(session, flight_id)
 
 
-@router.post("/", response_model=FlightRead)
+@router.post("/", status_code=HTTPStatus.CREATED, response_model=FlightRead)
 def create_flight(
     *,
     session: Session = Depends(get_sql_db_session),

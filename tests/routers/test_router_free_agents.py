@@ -73,7 +73,7 @@ def test_create_flight_free_agent(session_with_flight_free_agents, client_unauth
         "/free-agents/flight/",
         json={"flight_id": 1, "golfer_id": 5, "division_id": 1, "cadence": "WEEKLY"},
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     free_agent_api = FlightFreeAgent(**response.json())
     assert free_agent_api.flight_id == 1
     assert free_agent_api.golfer_id == 5
@@ -190,7 +190,7 @@ def test_create_tournament_free_agent(
             "cadence": "Weekly",
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     free_agent_api = TournamentFreeAgent(**response.json())
     assert free_agent_api.tournament_id == 1
     assert free_agent_api.golfer_id == 5

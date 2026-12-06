@@ -59,7 +59,7 @@ def test_signup_open_for_anyone(
 ):
     set_signup_window(session, session.get(Flight, league.flight_id), open_now=True)
     response = client_unauthorized.post("/teams/", json=flight_team(session, league))
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     assert "Late Team" in team_names(session)
 
 
@@ -69,7 +69,7 @@ def test_signup_closed_flight_editor(league: League, session: Session, client_as
         User(username="fe", is_admin=False, edit_flights=True, disabled=False)
     )
     response = client.post("/teams/", json=flight_team(session, league))
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     assert "Late Team" in team_names(session)
 
 

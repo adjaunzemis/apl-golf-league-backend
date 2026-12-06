@@ -31,7 +31,7 @@ def test_create_golfer(
         "/golfers/",
         json={"name": name, "affiliation": affiliation, "email": email, "phone": phone},
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
 
     data = response.json()
     assert data["name"] == name
@@ -113,7 +113,7 @@ def test_create_golfer_duplicate_name(
         "/golfers/",
         json={"name": first_name, "affiliation": affiliation, "email": email1},
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
 
     # Attempt to create another with same (or similar normalized) name
     response = client_unauthorized.post(

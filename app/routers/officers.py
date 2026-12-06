@@ -19,7 +19,7 @@ def read_officers(
     return db_officers.get_officers(session, year=year)
 
 
-@router.post("/", response_model=OfficerRead)
+@router.post("/", status_code=status.HTTP_201_CREATED, response_model=OfficerRead)
 def create_officer(
     *,
     session: Session = Depends(get_sql_db_session),

@@ -70,7 +70,7 @@ def test_create_round(league: League, session: Session, client_admin: TestClient
             "date_updated": "2024-08-01T00:00:00Z",
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     session.rollback()  # committed changes survive a rollback
     assert session.get(Round, response.json()["id"]) is not None
 
@@ -167,7 +167,7 @@ def test_create_hole_result(league: League, session: Session, client_admin):
             "net_score": 4,
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     session.rollback()
     assert session.get(HoleResult, response.json()["id"]) is not None
 

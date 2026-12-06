@@ -67,7 +67,7 @@ def test_create_flight(
             "weeks": weeks,
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
 
     data = response.json()
     assert data["name"] == name
@@ -393,7 +393,7 @@ def test_update_flight_divisions_sync(client_admin: TestClient, session: Session
         ],
     }
     response = client_admin.post("/flights/", json=flight_data)
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     flight_id = response.json()["id"]
 
     # Verify initial divisions

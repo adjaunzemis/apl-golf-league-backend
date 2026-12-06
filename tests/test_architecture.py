@@ -233,6 +233,44 @@ def test_endpoints_declare_response_models():
 # --- Status codes (#328) ---------------------------------------------------------
 
 
+# POST endpoints that create a record return 201 with it; every other POST is an
+# action (login, validate, submit, ...) and returns 200
+CREATE_ENDPOINTS = {
+    "/courses/",
+    "/flights/",
+    "/free-agents/flight/",
+    "/free-agents/tournament/",
+    "/golfers/",
+    "/handicaps/qualifying-score/",
+    "/matches/",
+    "/officers/",
+    "/rounds/",
+    "/rounds/hole_results/",
+    "/seasons/",
+    "/substitutes/",
+    "/teams/",
+    "/tournaments/",
+}
+
+
+def test_creates_return_201():
+    posts = {
+        route.path: route.status_code
+        for route in api_routes()
+        if "POST" in route.methods
+    }
+    assert CREATE_ENDPOINTS <= posts.keys()
+    wrong = sorted(
+        f"POST {path}: {code}"
+        for path, code in posts.items()
+        if (code == 201) != (path in CREATE_ENDPOINTS)
+    )
+    assert wrong == [], (
+        "POST endpoints that create a record return 201, and are listed in "
+        "CREATE_ENDPOINTS; actions return 200: " + ", ".join(wrong)
+    )
+
+
 def test_deletes_return_no_content():
     wrong = sorted(
         f"DELETE {route.path}: {route.status_code}"
