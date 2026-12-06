@@ -1,0 +1,2 @@
+# Store text files with LF line endings, whatever core.autocrlf says (#408)
+* text=auto eol=lf
