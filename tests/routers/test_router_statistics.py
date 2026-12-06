@@ -229,7 +229,9 @@ def count_queries(session: Session) -> Iterator[list[str]]:
     statements: list[str] = []
 
     def record(conn, cursor, statement, *args):
-        statements.append(statement)
+        # Only reads: on PostgreSQL the test session also opens savepoints
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
 
     session.expire_all()  # load everything from the database, as a request would
     bind = session.get_bind()
