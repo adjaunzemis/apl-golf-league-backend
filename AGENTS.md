@@ -29,6 +29,23 @@ Defines architecture, conventions, and expectations for backend development.
 - Use proper HTTP status codes
 - Errors: repositories and services raise `app.exceptions` errors (`NotFoundError` 404, `ValidationError` 400, `ConflictError` 409, and, kept for API compatibility, `NotAcceptableError` 406 when a record's state blocks the change, e.g. a locked tournament, and `UnprocessableError` 422). A global handler (`app/exception_handlers.py`) turns them into `{"detail": ...}` responses, so routers don't catch them to convert. Routers still raise `HTTPException` for authorization and request-level checks
 
+### Response standard (#328)
+New and changed endpoints follow this. Existing endpoints are moved to it in small PRs, because each change alters the API contract; list the changes for the frontend in the PR.
+
+| Request | Status | Body |
+|---|---|---|
+| `GET` one resource | 200 | its read model |
+| `GET` a list | 200 | JSON array of read models |
+| `GET` a paged list (`offset`/`limit`) | 200 | `{"num_<things>": total, "<things>": [...]}` |
+| `POST` create | 201 | the created resource's read model |
+| `PUT` / `PATCH` | 200 | the updated resource's read model |
+| `DELETE` | 204 | none |
+| `POST` action (`/validate`, `/submit`, ...) | 200 | a named response model (204 if nothing to return; 202 if the work continues in the background) |
+
+- Declare `response_model` (or `status_code=204`) on every endpoint. No untyped `dict`, bare scalars or strings: wrap them in a model. Never return table models.
+- Errors use `{"detail": "<message>"}`: 400 business rule broken (`ValidationError`), 401 not logged in or bad token, 403 logged in but not allowed, 404 missing record (`NotFoundError`), 409 conflicts with current state, e.g. duplicate, already submitted, locked (`ConflictError`), 422 malformed request body (FastAPI validation only), 500 unexpected only.
+- 406 (`NotAcceptableError`) and the service-raised 422 (`UnprocessableError`), and 401 for permission errors, remain only until their endpoints are migrated; don't use them in new code.
+
 ---
 
 ## 🧠 Services Layer (`app/services/`, #302)
