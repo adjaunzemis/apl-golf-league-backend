@@ -8,10 +8,12 @@ from rapidfuzz import fuzz
 from sqlmodel import Session
 
 from app.database import golfers as db_golfers
+from app.database import rounds as db_rounds
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.composite import GolferData
-from app.models.golfer import Golfer, GolferCreate, GolferUpdate
+from app.models.golfer import Golfer, GolferCreate, GolferStatistics, GolferUpdate
 from app.services import handicaps as handicaps_service
+from app.utilities.golfer_statistics import add_round
 
 NAME_MIN_LENGTH = 3
 NAME_MAX_LENGTH = 25
@@ -238,3 +240,26 @@ def get_golfer_data(
     if not golfers:
         raise NotFoundError("Golfer not found")
     return golfers[0]
+
+
+def get_statistics(
+    session: Session, golfer_id: int, year: int | None = None
+) -> GolferStatistics:
+    """Scoring statistics over the golfer's individual rounds, optionally for one
+    year.
+
+    Raises NotFoundError if the golfer doesn't exist.
+    """
+    golfer = db_golfers.get_by_id(session, golfer_id)
+    if golfer is None:
+        raise NotFoundError("Golfer not found")
+
+    rounds = db_golfers.get_individual_rounds(session, golfer_id)
+    if year is not None:
+        rounds = [r for r in rounds if r.date_played.year == year]
+    holes = db_rounds.get_hole_results_by_round(session, [r.id for r in rounds])
+
+    stats = GolferStatistics(golfer_id=golfer.id, golfer_name=golfer.name)
+    for rnd in rounds:
+        add_round(stats, holes.get(rnd.id, []))
+    return stats

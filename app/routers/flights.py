@@ -178,7 +178,7 @@ def get_statistics(
     flight_id: int = Path(..., description="Flight identifier"),
 ):
     ensure_flight_exists(session, flight_id)
-    return db_flights.get_statistics(session=session, flight_id=flight_id)
+    return flights_service.get_statistics(session, flight_id)
 
 
 class MoveTeamRequest(APLGLBaseModel):

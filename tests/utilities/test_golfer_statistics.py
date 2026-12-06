@@ -1,12 +1,15 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
+from app.models.golfer import GolferStatistics
 from app.models.hole_result import HoleResultData
 from app.models.match import MatchData
 from app.models.round import RoundResults, RoundType
 from app.models.tee import TeeGender
 from app.utilities.golfer_statistics import (
+    add_round,
     compute_golfer_statistics_for_matches,
     compute_golfer_statistics_for_rounds,
 )
@@ -123,3 +126,73 @@ def test_compute_golfer_statistics_for_matches():
     assert stats.num_rounds == 1
     assert stats.num_birdies == 1
     assert stats.num_pars == 3
+
+
+# --- add_round (#382) -----------------------------------------------------------
+
+
+def hole(par: int, gross: int, net: int | None = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        par=par, gross_score=gross, net_score=gross if net is None else net
+    )
+
+
+@pytest.mark.parametrize(
+    "par, score, bucket",
+    [
+        (3, 1, "aces"),
+        (4, 1, "aces"),
+        (5, 2, "albatrosses"),
+        (5, 3, "eagles"),
+        (4, 3, "birdies"),
+        (4, 4, "pars"),
+        (4, 5, "bogeys"),
+        (4, 6, "double_bogeys"),
+        (4, 7, "others"),
+    ],
+)
+def test_add_round_counts_buckets(par, score, bucket):
+    stats = GolferStatistics(golfer_id=1, golfer_name="Golfer")
+    add_round(stats, [hole(par, score)])
+    counts = {
+        name: getattr(stats.gross_scoring, f"num_{name}")
+        for name in (
+            "aces",
+            "albatrosses",
+            "eagles",
+            "birdies",
+            "pars",
+            "bogeys",
+            "double_bogeys",
+            "others",
+        )
+    }
+    assert counts == {name: int(name == bucket) for name in counts}
+
+
+def test_add_round_averages_rounds_and_hole_types():
+    stats = GolferStatistics(golfer_id=1, golfer_name="Golfer")
+    add_round(stats, [hole(3, 4, 3), hole(4, 5, 4), hole(5, 6, 5)])
+    add_round(stats, [hole(3, 2, 1), hole(4, 3, 2), hole(5, 4, 3)])
+
+    assert (stats.num_rounds, stats.num_holes) == (2, 6)
+    assert (stats.num_par_3_holes, stats.num_par_4_holes, stats.num_par_5_holes) == (
+        2,
+        2,
+        2,
+    )
+    assert stats.gross_scoring.avg_score == 12.0
+    assert stats.gross_scoring.avg_score_to_par == 0.0
+    assert stats.gross_scoring.avg_par_3_score == 3.0
+    assert stats.net_scoring.avg_score == 9.0
+    assert stats.net_scoring.avg_par_5_score == 4.0
+
+
+def test_add_round_without_holes():
+    stats = GolferStatistics(golfer_id=1, golfer_name="Golfer")
+    add_round(stats, [])
+    assert (stats.num_rounds, stats.num_holes, stats.gross_scoring.avg_score) == (
+        1,
+        0,
+        0.0,
+    )

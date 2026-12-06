@@ -7,15 +7,20 @@ The league fixture's rounds (pars 4, 3, 5 on holes 1-3):
 - tournament golfer: 5, 4, 5 (bogey, bogey, par)
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import pytest
 from fastapi import status
+from sqlalchemy import event
 from sqlmodel import Session, select
 
 from app.models.golfer import Golfer
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
+from app.models.match import Match
+from app.models.match_round_link import MatchRoundLink
 from app.models.round import RoundType
 from app.models.tee import Tee
 from tests.league_fixture import League, _add_round
@@ -157,8 +162,7 @@ def test_golfer_statistics_counts_net_scores(
     )
 
 
-@pytest.fixture()
-def second_home_round(league: League, session: Session) -> None:
+def add_second_home_round(session: Session, league: League) -> None:
     """A 2023 round of pars for the home golfer."""
     tee = session.get(Tee, league.mens_tee_id)
     holes = {
@@ -176,6 +180,11 @@ def second_home_round(league: League, session: Session) -> None:
     rnd.date_played = datetime(2023, 6, 1, tzinfo=timezone.utc)
     session.add(rnd)
     session.commit()
+
+
+@pytest.fixture()
+def second_home_round(league: League, session: Session) -> None:
+    add_second_home_round(session, league)
 
 
 ALL_PARS = scoring(12.0, 0.0, 3.0, 4.0, 5.0, pars=3)
@@ -209,3 +218,96 @@ def test_golfer_statistics_not_found(client_unauthorized):
     response = client_unauthorized.get("/golfers/99999/statistics")
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert response.json() == {"detail": "Golfer not found"}
+
+
+# --- Query counts (#382) --------------------------------------------------------
+# Statistics used to load each round's hole results separately (N+1 queries).
+
+
+@contextmanager
+def count_queries(session: Session) -> Iterator[list[str]]:
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    session.expire_all()  # load everything from the database, as a request would
+    bind = session.get_bind()
+    event.listen(bind, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(bind, "before_cursor_execute", record)
+
+
+def golfer_statistics_queries(session, client, golfer_id) -> int:
+    with count_queries(session) as statements:
+        assert client.get(f"/golfers/{golfer_id}/statistics").status_code == 200
+    return len(statements)
+
+
+def test_golfer_statistics_query_count_is_constant(
+    league: League, session: Session, client_unauthorized
+):
+    one_round = golfer_statistics_queries(
+        session, client_unauthorized, league.home_golfer_id
+    )
+    add_second_home_round(session, league)
+    assert (
+        golfer_statistics_queries(session, client_unauthorized, league.home_golfer_id)
+        == one_round
+    )
+
+
+def add_match(session: Session, league: League, week: int) -> None:
+    """Another match between the league teams, with a round for each golfer."""
+    tee = session.get(Tee, league.mens_tee_id)
+    holes = {
+        h.number: h for h in session.exec(select(Hole).where(Hole.tee_id == tee.id))
+    }
+    match = Match(
+        flight_id=league.flight_id,
+        week=week,
+        home_team_id=league.home_team_id,
+        away_team_id=league.away_team_id,
+        home_score=5.5,
+        away_score=5.5,
+    )
+    session.add(match)
+    session.flush()
+    for golfer_id, team_id in (
+        (league.home_golfer_id, league.home_team_id),
+        (league.away_golfer_id, league.away_team_id),
+    ):
+        rnd = _add_round(
+            session,
+            tee,
+            holes,
+            session.get(Golfer, golfer_id),
+            RoundType.FLIGHT,
+            {1: 4, 2: 3, 3: 5},
+            playing_handicap=4,
+        )
+        session.add(MatchRoundLink(match_id=match.id, round_id=rnd.id, team_id=team_id))
+    session.commit()
+
+
+def test_flight_statistics_query_count_is_constant(
+    league: League, session: Session, client_unauthorized
+):
+    url = f"/flights/statistics/{league.flight_id}"
+    with count_queries(session) as one_match:
+        client_unauthorized.get(url)
+    add_match(session, league, week=4)
+    with count_queries(session) as two_matches:
+        response = client_unauthorized.get(url)
+
+    assert len(two_matches) == len(one_match)
+    home = next(
+        g for g in response.json()["golfers"] if g["golfer_id"] == league.home_golfer_id
+    )
+    assert (home["num_matches"], home["points_won"], home["avg_points_won"]) == (
+        2,
+        12.0,
+        6.0,
+    )

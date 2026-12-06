@@ -6,6 +6,7 @@ from sqlmodel import Session, select
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.golfer import Golfer, GolferAffiliation, GolferCreate, GolferUpdate
 from app.services import golfers as golfers_service
+from tests.league_fixture import League
 
 
 def add_golfer(session: Session, name: str) -> Golfer:
@@ -307,3 +308,26 @@ def test_get_golfers_data(session: Session):
     )
     assert (data.golfer_id, data.member_since) == (golfer.id, None)
     assert data.handicap_index_data.active_handicap_index is None
+
+
+# --- Statistics (#382) ----------------------------------------------------------
+
+
+def test_get_statistics(session: Session, league: League):
+    stats = golfers_service.get_statistics(session, league.home_golfer_id)
+    assert (stats.golfer_name, stats.num_rounds, stats.num_holes) == (
+        "Home Golfer",
+        1,
+        3,
+    )
+    assert stats.gross_scoring.avg_score == 13.0
+
+
+def test_get_statistics_other_year(session: Session, league: League):
+    stats = golfers_service.get_statistics(session, league.home_golfer_id, year=2023)
+    assert (stats.num_rounds, stats.gross_scoring.avg_score) == (0, 0.0)
+
+
+def test_get_statistics_golfer_not_found(session: Session):
+    with pytest.raises(NotFoundError, match="Golfer not found"):
+        golfers_service.get_statistics(session, 99999)

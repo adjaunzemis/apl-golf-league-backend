@@ -16,18 +16,14 @@ from app.models.flight import (
     FlightFreeAgent,
     FlightFreeAgentGolfer,
     FlightGolfer,
-    FlightGolferStatistics,
     FlightInfo,
     FlightStandings,
     FlightStandingsTeam,
-    FlightStatistics,
     FlightTeam,
 )
 from app.models.flight_division_link import FlightDivisionLink
 from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer
-from app.models.hole import Hole
-from app.models.hole_result import HoleResult
 from app.models.match import Match, MatchSummary
 from app.models.match_round_link import MatchRoundLink
 from app.models.round import Round
@@ -286,145 +282,22 @@ def get_standings(session: Session, flight_id: int) -> FlightStandings:
     )
 
 
-def get_statistics(session: Session, flight_id: int) -> FlightStatistics:
-    match_summaries = get_match_summaries(session=session, flight_id=flight_id)
-    match_data = session.exec(
+def get_match_rounds(
+    session: Session, flight_id: int
+) -> list[tuple[Match, Round, Golfer, TeamGolferLink]]:
+    """Each round played in the flight's matches, with its match, golfer and the
+    golfer's link to the team playing in that match."""
+    return session.exec(
         select(Match, Round, Golfer, TeamGolferLink)
         .join(MatchRoundLink, onclause=MatchRoundLink.match_id == Match.id)
         .join(Round, onclause=Round.id == MatchRoundLink.round_id)
         .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
         .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
         .join(TeamGolferLink, onclause=TeamGolferLink.golfer_id == Golfer.id)
-        .where(Match.id.in_(match.match_id for match in match_summaries))
+        .where(Match.flight_id == flight_id)
         .where(TeamGolferLink.team_id.in_((Match.home_team_id, Match.away_team_id)))
+        .order_by(Match.id, Round.id)
     ).all()
-
-    flight_golfer_stats: dict[int, FlightGolferStatistics] = {}
-    for match, match_round, match_golfer, match_tgl in match_data:
-        if match_golfer.id not in flight_golfer_stats:
-            flight_golfer_stats[match_golfer.id] = FlightGolferStatistics(
-                golfer_id=match_golfer.id,
-                golfer_name=match_golfer.name,
-                golfer_team_id=match_tgl.team_id,
-                golfer_team_role=match_tgl.role,
-            )
-        golfer_stats = flight_golfer_stats[match_golfer.id]
-
-        golfer_stats.num_matches += 1
-        golfer_stats.num_rounds += 1  # TODO: track repeat rounds
-
-        points_won = 0
-        if golfer_stats.golfer_team_id == match.home_team_id:
-            points_won = match.home_score
-        elif golfer_stats.golfer_team_id == match.away_team_id:
-            points_won = match.away_score
-        golfer_stats.points_won += points_won
-        golfer_stats.avg_points_won += (
-            points_won - golfer_stats.avg_points_won
-        ) / golfer_stats.num_matches
-
-        par = 0
-        gross_score = 0
-        net_score = 0
-
-        round_data = session.exec(
-            select(HoleResult, Hole)
-            .join(Hole, onclause=Hole.id == HoleResult.hole_id)
-            .where(HoleResult.round_id == match_round.id)
-        ).all()
-        for hole_result, hole in round_data:
-            golfer_stats.num_holes += 1
-
-            par += hole.par
-
-            # Gross scoring (hole)
-            gross_score += hole_result.gross_score
-
-            if hole_result.gross_score <= 1:
-                golfer_stats.gross_scoring.num_aces += 1
-            elif hole_result.gross_score == (hole.par - 3):
-                golfer_stats.gross_scoring.num_albatrosses += 1
-            elif hole_result.gross_score == (hole.par - 2):
-                golfer_stats.gross_scoring.num_eagles += 1
-            elif hole_result.gross_score == (hole.par - 1):
-                golfer_stats.gross_scoring.num_birdies += 1
-            elif hole_result.gross_score == hole.par:
-                golfer_stats.gross_scoring.num_pars += 1
-            elif hole_result.gross_score == (hole.par + 1):
-                golfer_stats.gross_scoring.num_bogeys += 1
-            elif hole_result.gross_score == (hole.par + 2):
-                golfer_stats.gross_scoring.num_double_bogeys += 1
-            elif hole_result.gross_score > (hole.par + 2):
-                golfer_stats.gross_scoring.num_others += 1
-
-            # Gross scoring (hole)
-            net_score += hole_result.net_score
-
-            if hole_result.net_score <= 1:
-                golfer_stats.net_scoring.num_aces += 1
-            elif hole_result.net_score == (hole.par - 3):
-                golfer_stats.net_scoring.num_albatrosses += 1
-            elif hole_result.net_score == (hole.par - 2):
-                golfer_stats.net_scoring.num_eagles += 1
-            elif hole_result.net_score == (hole.par - 1):
-                golfer_stats.net_scoring.num_birdies += 1
-            elif hole_result.net_score == hole.par:
-                golfer_stats.net_scoring.num_pars += 1
-            elif hole_result.net_score == (hole.par + 1):
-                golfer_stats.net_scoring.num_bogeys += 1
-            elif hole_result.net_score == (hole.par + 2):
-                golfer_stats.net_scoring.num_double_bogeys += 1
-            elif hole_result.net_score > (hole.par + 2):
-                golfer_stats.net_scoring.num_others += 1
-
-            # Scoring by hole type
-            if hole.par == 3:
-                golfer_stats.num_par_3_holes += 1
-                golfer_stats.gross_scoring.avg_par_3_score += (
-                    hole_result.gross_score - golfer_stats.gross_scoring.avg_par_3_score
-                ) / golfer_stats.num_par_3_holes
-                golfer_stats.net_scoring.avg_par_3_score += (
-                    hole_result.net_score - golfer_stats.net_scoring.avg_par_3_score
-                ) / golfer_stats.num_par_3_holes
-            elif hole.par == 4:
-                golfer_stats.num_par_4_holes += 1
-                golfer_stats.gross_scoring.avg_par_4_score += (
-                    hole_result.gross_score - golfer_stats.gross_scoring.avg_par_4_score
-                ) / golfer_stats.num_par_4_holes
-                golfer_stats.net_scoring.avg_par_4_score += (
-                    hole_result.net_score - golfer_stats.net_scoring.avg_par_4_score
-                ) / golfer_stats.num_par_4_holes
-            elif hole.par == 5:
-                golfer_stats.num_par_5_holes += 1
-                golfer_stats.gross_scoring.avg_par_5_score += (
-                    hole_result.gross_score - golfer_stats.gross_scoring.avg_par_5_score
-                ) / golfer_stats.num_par_5_holes
-                golfer_stats.net_scoring.avg_par_5_score += (
-                    hole_result.net_score - golfer_stats.net_scoring.avg_par_5_score
-                ) / golfer_stats.num_par_5_holes
-
-        # Gross scoring (round)
-        golfer_stats.gross_scoring.avg_score += (
-            gross_score - golfer_stats.gross_scoring.avg_score
-        ) / golfer_stats.num_rounds
-        golfer_stats.gross_scoring.avg_score_to_par += (
-            (gross_score - par) - golfer_stats.gross_scoring.avg_score_to_par
-        ) / golfer_stats.num_rounds
-
-        # Net scoring (round)
-        golfer_stats.net_scoring.avg_score += (
-            net_score - golfer_stats.net_scoring.avg_score
-        ) / golfer_stats.num_rounds
-        golfer_stats.net_scoring.avg_score_to_par += (
-            (net_score - par) - golfer_stats.net_scoring.avg_score_to_par
-        ) / golfer_stats.num_rounds
-
-    flight_stats = FlightStatistics(
-        flight_id=flight_id, golfers=list(flight_golfer_stats.values())
-    )
-    flight_stats.golfers.sort(key=lambda g: g.gross_scoring.avg_score)
-
-    return flight_stats
 
 
 def get_team_link(session: Session, team_id: int) -> FlightTeamLink | None:

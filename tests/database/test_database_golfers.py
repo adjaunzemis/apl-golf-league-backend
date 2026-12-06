@@ -7,6 +7,8 @@ from app.models.golfer import (
     GolferCreate,
     GolferUpdate,
 )
+from app.models.round import Round, ScoringType
+from tests.league_fixture import League
 
 
 def test_get_by_id(session: Session):
@@ -137,3 +139,23 @@ def test_get_ids(session: Session):
 
     ids_page2 = db_golfers.get_ids(session, offset=3, limit=3)
     assert len(ids_page2) == 2
+
+
+# --- Statistics rounds (#382) ---------------------------------------------------
+
+
+def test_get_individual_rounds(session: Session, league: League):
+    rounds = db_golfers.get_individual_rounds(session, league.home_golfer_id)
+    assert [r.id for r in rounds] == [league.home_round_id]
+
+
+def test_get_individual_rounds_skips_team_scoring(session: Session, league: League):
+    rnd = session.get(Round, league.home_round_id)
+    rnd.scoring_type = ScoringType.GROUP
+    session.add(rnd)
+    session.flush()
+    assert db_golfers.get_individual_rounds(session, league.home_golfer_id) == []
+
+
+def test_get_individual_rounds_none(session: Session, league: League):
+    assert db_golfers.get_individual_rounds(session, 99999) == []

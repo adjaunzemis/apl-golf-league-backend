@@ -18,7 +18,7 @@ from app.exceptions import (
     ValidationError,
 )
 from app.models.composite import TournamentData
-from app.models.golfer import Golfer
+from app.models.golfer import Golfer, TeamGolferStatistics
 from app.models.hole_result import HoleResult
 from app.models.round import Round, RoundSummary, RoundType, ScoringType
 from app.models.tournament import (
@@ -26,11 +26,13 @@ from app.models.tournament import (
     TournamentCreate,
     TournamentGolferHandicapData,
     TournamentInput,
+    TournamentStatistics,
     TournamentTeamHandicapData,
 )
 from app.services import rounds as rounds_service
 from app.services.handicaps import get_handicap_index_data
 from app.utilities.apl_handicap_system import APLHandicapSystem
+from app.utilities.golfer_statistics import add_round
 
 
 def get_tournament_data(session: Session, tournament_id: int) -> TournamentData:
@@ -400,3 +402,21 @@ def compile_tournament_handicaps(
             team_handicaps.append(team_hcp)
 
     return (all_golfer_handicaps, team_handicaps)
+
+
+def get_statistics(session: Session, tournament_id: int) -> TournamentStatistics:
+    """Per-golfer scoring over the tournament's rounds, sorted by average gross
+    score."""
+    golfer_stats: dict[int, TeamGolferStatistics] = {}
+    for rnd in db_rounds.get_rounds_for_tournament(session, tournament_id):
+        if rnd.golfer_id not in golfer_stats:
+            golfer_stats[rnd.golfer_id] = TeamGolferStatistics(
+                golfer_id=rnd.golfer_id,
+                golfer_name=rnd.golfer_name,
+                golfer_team_id=rnd.team_id,
+                golfer_team_role=rnd.role,
+            )
+        add_round(golfer_stats[rnd.golfer_id], rnd.holes)
+
+    golfers = sorted(golfer_stats.values(), key=lambda g: g.gross_scoring.avg_score)
+    return TournamentStatistics(tournament_id=tournament_id, golfers=golfers)
