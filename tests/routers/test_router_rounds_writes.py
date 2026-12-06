@@ -240,7 +240,7 @@ def test_update_round_golfer_link(league: League, session: Session, client_admin
         (
             "home_round_id",
             "home_golfer_id",
-            422,
+            409,
             "Golfer already assigned to this round",
         ),
     ],
@@ -262,7 +262,7 @@ def test_update_round_golfer_link_requires_single_golfer(
     )
     session.commit()
     response = reassign(client_admin, league.home_round_id, league.tournament_golfer_id)
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert response.status_code == status.HTTP_409_CONFLICT
     assert response.json()["detail"] == "Expected 1 round-golfer link, found 2"
 
 
@@ -318,10 +318,10 @@ def test_update_playing_handicap(league: League, session: Session, client_admin)
             "home_round_id",
             "away_golfer_id",
             10,
-            422,
+            400,
             "Golfer is not assigned to this round",
         ),
-        ("home_round_id", "home_golfer_id", 4, 422, "Playing handicap is already 4"),
+        ("home_round_id", "home_golfer_id", 4, 409, "Playing handicap is already 4"),
     ],
 )
 def test_update_playing_handicap_errors(

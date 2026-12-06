@@ -10,7 +10,7 @@ from app.database import golfers as db_golfers
 from app.database import matches as db_matches
 from app.database import rounds as db_rounds
 from app.database import teams as db_teams
-from app.exceptions import NotAcceptableError, NotFoundError, ValidationError
+from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.hole_result import HoleResult
 from app.models.match import Match, MatchCreate, MatchData, MatchInput, MatchUpdate
 from app.models.round import Round, RoundType, ScoringType
@@ -72,9 +72,9 @@ def post_rounds(
 
     Everything is committed together, so a missing record leaves nothing
     behind. Raises NotFoundError for a missing record, ValidationError if the
-    flight or a round's team isn't the match's, and NotAcceptableError if the
-    week doesn't match, rounds were already submitted, or the flight is locked
-    (unless allow_locked_flight, for an admin correcting scores).
+    week, the flight or a round's team isn't the match's, and ConflictError if
+    rounds were already submitted or the flight is locked (unless
+    allow_locked_flight, for an admin correcting scores).
     """
     ahs = APLHandicapSystem()
 
@@ -82,7 +82,7 @@ def post_rounds(
     if not match_db:
         raise NotFoundError(f"Match (id={match_input.match_id}) not found")
     if match_db.week != match_input.week:
-        raise NotAcceptableError(
+        raise ValidationError(
             f"Match input (week={match_input.week}) does not match database "
             f"(week={match_db.week})"
         )
@@ -95,12 +95,10 @@ def post_rounds(
             f"Match (id={match_db.id}) is not in flight (id={flight_db.id})"
         )
     if flight_db.locked and not allow_locked_flight:
-        raise NotAcceptableError(
-            f"Flight '{flight_db.name} ({flight_db.year})' is locked"
-        )
+        raise ConflictError(f"Flight '{flight_db.name} ({flight_db.year})' is locked")
 
     if len(db_rounds.find_match_rounds(session, match_input.match_id)) > 0:
-        raise NotAcceptableError(
+        raise ConflictError(
             f"Rounds already submitted for match (id={match_input.match_id})"
         )
 

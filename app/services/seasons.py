@@ -9,7 +9,7 @@ from sqlmodel import Session
 from app.database import golfers as db_golfers
 from app.database import handicaps as db_handicaps
 from app.database import seasons as db_seasons
-from app.exceptions import NotFoundError, UnprocessableError
+from app.exceptions import ConflictError, NotFoundError
 from app.models.golfer import Golfer
 from app.models.round import RoundSummary, RoundType
 from app.models.season import GolferSeasonStatistics, Season, SeasonCreate
@@ -235,10 +235,10 @@ def compile_season_statistics(*, session: Session, year: int):
 
 
 def create_season(session: Session, new_season: SeasonCreate) -> Season:
-    """Raises UnprocessableError if the season can't be created (e.g. it exists)."""
+    """Raises ConflictError if a season for that year already exists."""
     season_db = db_seasons.create_season(session, new_season)
     if season_db is None:
-        raise UnprocessableError("Unable to create season")
+        raise ConflictError(f"Season {new_season.year} already exists")
     session.commit()
     session.refresh(season_db)
     return season_db
@@ -256,10 +256,13 @@ def set_active_season(session: Session, year: int) -> Season:
 
 
 def delete_season(session: Session, year: int) -> Season:
-    """Raises UnprocessableError if the season can't be deleted (it doesn't
-    exist or is active)."""
+    """Raises NotFoundError if the season doesn't exist and ConflictError if
+    it's the active season."""
+    existing = db_seasons.get_season_by_year(session, year)
+    if existing is None:
+        raise NotFoundError("Season not found")
+    if existing.is_active:
+        raise ConflictError(f"Season {year} is active and can't be deleted")
     season_db = db_seasons.delete_season(session, year)
-    if season_db is None:
-        raise UnprocessableError("Unable to delete season")
     session.commit()
     return season_db

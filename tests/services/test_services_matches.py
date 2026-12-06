@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlmodel import Session, select
 
-from app.exceptions import NotAcceptableError, NotFoundError, ValidationError
+from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.flight import Flight
 from app.models.hole import Hole
 from app.models.match import Match, MatchCreate, MatchInput, MatchUpdate
@@ -147,7 +147,7 @@ def test_post_rounds_commits(league: League, open_match: Match, session: Session
     "overrides, error, detail",
     [
         ({"match_id": 99999}, NotFoundError, r"Match \(id=99999\) not found"),
-        ({"week": 9}, NotAcceptableError, r"\(week=9\) does not match"),
+        ({"week": 9}, ValidationError, r"\(week=9\) does not match"),
         ({"flight_id": 99999}, NotFoundError, r"Flight \(id=99999\) not found"),
     ],
 )
@@ -213,7 +213,7 @@ def test_post_rounds_locked_flight(league: League, open_match: Match, session: S
     session.add(flight)
     session.commit()
 
-    with pytest.raises(NotAcceptableError, match="is locked"):
+    with pytest.raises(ConflictError, match="is locked"):
         matches_service.post_rounds(session, match_input(session, league, open_match))
     session.rollback()
     assert round_links(session, open_match.id) == []
@@ -226,7 +226,7 @@ def test_post_rounds_locked_flight(league: League, open_match: Match, session: S
 
 def test_post_rounds_already_submitted(league: League, session: Session):
     match = session.get(Match, league.match_id)
-    with pytest.raises(NotAcceptableError, match="Rounds already submitted"):
+    with pytest.raises(ConflictError, match="Rounds already submitted"):
         matches_service.post_rounds(session, match_input(session, league, match))
 
 

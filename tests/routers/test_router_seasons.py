@@ -54,7 +54,7 @@ def test_create_season(session_with_seasons, client_admin):
 
 def test_create_season_duplicate(session_with_seasons, client_admin):
     response = client_admin.post("/seasons/", json={"year": 2024})
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert response.status_code == status.HTTP_409_CONFLICT
 
 
 def test_get_active_season(session_with_seasons, client_unauthorized):
@@ -112,12 +112,13 @@ def test_delete_season(session_with_seasons, client_admin):
 
 def test_delete_season_active(session_with_seasons, client_admin):
     response = client_admin.delete("/seasons/2024")
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.json() == {"detail": "Season 2024 is active and can't be deleted"}
 
 
 def test_delete_season_not_found(session_with_seasons, client_admin):
     response = client_admin.delete("/seasons/1900")
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
 # --- Pinned before moving season logic into a service (#302) --------------------
@@ -126,9 +127,9 @@ def test_delete_season_not_found(session_with_seasons, client_admin):
 @pytest.mark.parametrize(
     "method, url, body, code, detail",
     [
-        ("post", "/seasons/", {"year": 2024}, 422, "Unable to create season"),
+        ("post", "/seasons/", {"year": 2024}, 409, "Season 2024 already exists"),
         ("patch", "/seasons/active/1999", None, 404, "Season not found"),
-        ("delete", "/seasons/1999", None, 422, "Unable to delete season"),
+        ("delete", "/seasons/1999", None, 404, "Season not found"),
     ],
 )
 def test_season_error_details(
