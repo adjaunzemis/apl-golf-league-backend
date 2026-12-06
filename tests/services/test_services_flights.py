@@ -183,3 +183,19 @@ def test_get_statistics(session: Session, league: League):
 
 def test_get_statistics_without_matches(session: Session, league: League):
     assert flights_service.get_statistics(session, league.other_flight_id).golfers == []
+
+
+def test_ids_come_from_the_url(league: League, session: Session):
+    """#407: a create never names a record, and an update changes only the
+    flight in the URL."""
+    data = FlightCreate.model_validate(
+        session.get(Flight, league.flight_id).model_dump()
+    )
+    with pytest.raises(ValidationError, match="A new flight can't have an id"):
+        flights_service.create_flight(session, data)
+    with pytest.raises(ValidationError, match="Flight id doesn't match the URL"):
+        flights_service.update_flight(session, league.other_flight_id, data)
+
+    renamed = data.model_copy(update={"id": None, "name": "Renamed"})
+    flight = flights_service.update_flight(session, league.flight_id, renamed)
+    assert (flight.id, flight.name) == (league.flight_id, "Renamed")
