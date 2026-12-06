@@ -42,7 +42,7 @@ New and changed endpoints follow this. Existing endpoints are moved to it in sma
 | `DELETE` | 204 | none |
 | `POST` action (`/validate`, `/submit`, ...) | 200 | a named response model (204 if nothing to return; 202 if the work continues in the background) |
 
-- Declare `response_model` (or `status_code=204`) on every endpoint. No untyped `dict`, bare scalars or strings: wrap them in a model. Never return table models.
+- Declare `response_model` (or `status_code=204`) on every endpoint. No untyped `dict`, bare scalars or strings: wrap them in a model. Never return table models. `tests/test_architecture.py` checks these, and lists the `POST` endpoints that create (201).
 - Errors use `{"detail": "<message>"}`: 400 business rule broken (`ValidationError`), 401 not logged in or bad token, 403 logged in but not allowed, 404 missing record (`NotFoundError`), 409 conflicts with current state, e.g. duplicate, already submitted, locked (`ConflictError`), 422 malformed request body (FastAPI validation only), 500 unexpected only.
 - Permission checks in routers raise `HTTPException(status_code=403)`; `tests/test_architecture.py` fails on a 401 other than a login failure.
 

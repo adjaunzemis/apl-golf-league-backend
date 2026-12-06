@@ -4,13 +4,13 @@ from sqlmodel import Session
 
 from app.database import substitutes as db_substitutes
 from app.dependencies import get_current_active_user, get_sql_db_session
-from app.models.substitute import Substitute, SubstituteCreate
+from app.models.substitute import SubstituteCreate, SubstituteRead
 from app.models.user import User
 
 router = APIRouter(prefix="/substitutes", tags=["Substitutes"])
 
 
-@router.get("/", response_model=list[Substitute])
+@router.get("/", response_model=list[SubstituteRead])
 def get_substitutes(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -19,7 +19,7 @@ def get_substitutes(
     return db_substitutes.get_substitutes(session, flight_id=flight_id)
 
 
-@router.post("/", status_code=status.HTTP_201_CREATED, response_model=Substitute)
+@router.post("/", status_code=status.HTTP_201_CREATED, response_model=SubstituteRead)
 def create_substitute(
     *,
     session: Session = Depends(get_sql_db_session),

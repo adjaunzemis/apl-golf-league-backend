@@ -4,14 +4,14 @@ from sqlmodel import Session
 
 from app.database import seasons as db_seasons
 from app.dependencies import get_current_active_user, get_sql_db_session
-from app.models.season import GolferSeasonStatistics, Season, SeasonCreate
+from app.models.season import GolferSeasonStatistics, SeasonCreate, SeasonRead
 from app.models.user import User
 from app.services import seasons as seasons_service
 
 router = APIRouter(prefix="/seasons", tags=["Seasons"])
 
 
-@router.get("/", response_model=list[Season])
+@router.get("/", response_model=list[SeasonRead])
 def get_seasons(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -19,7 +19,7 @@ def get_seasons(
     return db_seasons.get_seasons(session)
 
 
-@router.get("/{year}", response_model=Season)
+@router.get("/{year}", response_model=SeasonRead)
 def get_season_by_year(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -33,7 +33,7 @@ def get_season_by_year(
     return season_db
 
 
-@router.post("/", status_code=status.HTTP_201_CREATED, response_model=Season)
+@router.post("/", status_code=status.HTTP_201_CREATED, response_model=SeasonRead)
 def create_season(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -48,7 +48,7 @@ def create_season(
     return seasons_service.create_season(session, new_season)
 
 
-@router.get("/active/", response_model=Season)
+@router.get("/active/", response_model=SeasonRead)
 def get_active_season(*, session: Session = Depends(get_sql_db_session)):
     season_db = db_seasons.get_active_season(session)
     if season_db is None:
@@ -59,7 +59,7 @@ def get_active_season(*, session: Session = Depends(get_sql_db_session)):
     return season_db
 
 
-@router.patch("/active/{year}", response_model=Season)
+@router.patch("/active/{year}", response_model=SeasonRead)
 def set_active_season(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -89,10 +89,11 @@ def delete_season(
     seasons_service.delete_season(session, year)
 
 
-@router.get("/{year}/statistics", response_model=dict[int, GolferSeasonStatistics])
+@router.get("/{year}/statistics", response_model=list[GolferSeasonStatistics])
 def get_season_statistics(
     *,
     session: Session = Depends(get_sql_db_session),
     year: int,
 ):
-    return seasons_service.compile_season_statistics(session=session, year=year)
+    stats = seasons_service.compile_season_statistics(session=session, year=year)
+    return list(stats.values())

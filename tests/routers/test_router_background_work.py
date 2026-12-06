@@ -147,8 +147,14 @@ def update_request(**kwargs) -> dict:
 def test_update_handicaps(record: ScoringRecord, session: Session, client_admin):
     response = client_admin.post("/handicaps/update-handicaps", json=update_request())
 
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json().startswith("Initiated")
+    assert response.status_code == status.HTTP_202_ACCEPTED
+    assert response.json() == {
+        "golfer_id": None,
+        "update_end": days_ago(10).isoformat().replace("+00:00", "Z"),
+        "prior_update_end": days_ago(100).isoformat().replace("+00:00", "Z"),
+        "force_update": False,
+        "dry_run": False,
+    }
     # TestClient runs background tasks before returning the response
     session.rollback()
     session.expire_all()
@@ -163,8 +169,8 @@ def test_update_handicaps_dry_run(
         "/handicaps/update-handicaps", json=update_request(dry_run=True)
     )
 
-    assert response.status_code == status.HTTP_200_OK
-    assert "(dry-run)" in response.json()
+    assert response.status_code == status.HTTP_202_ACCEPTED
+    assert response.json()["dry_run"] is True
     session.rollback()
     session.expire_all()
     assert session.get(Golfer, record.golfer.id).handicap_index is None

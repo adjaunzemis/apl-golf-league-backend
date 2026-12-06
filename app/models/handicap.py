@@ -64,3 +64,20 @@ class HandicapIndexData(APLGLBaseModel):
     active_rounds: list[RoundSummary] = Field(default_factory=list)
     pending_handicap_index: float | None = None
     pending_rounds: list[RoundSummary] = Field(default_factory=list)
+
+
+class GolferHandicapIndex(APLGLBaseModel):
+    """A golfer's latest handicap index (None if they have none yet)."""
+
+    golfer_id: int
+    handicap_index: float | None
+
+
+class HandicapUpdateStarted(APLGLBaseModel):
+    """A handicap update accepted to run in the background."""
+
+    golfer_id: int | None
+    update_end: datetime
+    prior_update_end: datetime
+    force_update: bool
+    dry_run: bool

@@ -165,6 +165,10 @@ class TournamentFreeAgentCreate(TournamentFreeAgentBase):
     pass
 
 
+class TournamentFreeAgentRead(TournamentFreeAgentBase):
+    pass
+
+
 class TournamentFreeAgentGolfer(TournamentTeamGolfer):
     pass
 
