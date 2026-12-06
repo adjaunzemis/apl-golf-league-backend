@@ -54,7 +54,7 @@ def test_create_course(
             "website": website,
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
 
     data = response.json()
     assert data["name"] == name
@@ -416,7 +416,7 @@ def test_create_course_with_tracks_tees_and_holes(
     session: Session, client_admin: TestClient
 ):
     response = client_admin.post("/courses/", json=course_payload())
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     course_id = response.json()["id"]
 
     session.rollback()  # committed changes survive a rollback

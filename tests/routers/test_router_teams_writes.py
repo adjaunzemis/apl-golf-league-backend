@@ -123,7 +123,7 @@ def test_create_flight_team(signup: dict, session: Session, client_unauthorized)
     league: League = signup["league"]
     captain, substitute = signup["golfer_ids"]
     response = client_unauthorized.post("/teams/", json=flight_team(signup))
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     team_id = response.json()["id"]
 
     session.rollback()  # committed changes survive a rollback
@@ -157,7 +157,7 @@ def test_create_flight_team_keeps_existing_dues(
     session.commit()
 
     response = client_unauthorized.post("/teams/", json=flight_team(signup))
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     assert [d.amount_paid for d in dues(session, captain)] == [40.0]
 
 
@@ -237,7 +237,7 @@ def test_create_tournament_team(signup: dict, session: Session, client_unauthori
     session.commit()
 
     response = client_unauthorized.post("/teams/", json=tournament_team(signup))
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     team_id = response.json()["id"]
 
     session.rollback()

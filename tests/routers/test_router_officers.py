@@ -59,7 +59,7 @@ def test_create_officer(session: Session, client_admin: TestClient):
             "phone": None,
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     data = response.json()
     assert data["name"] == "Dana"
     assert data["id"] is not None

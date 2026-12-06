@@ -22,7 +22,7 @@ def test_update_tournament_divisions_sync(client_admin: TestClient, session: Ses
         "secretary": "Sec",
     }
     response = client_admin.post("/tournaments/", json=tournament_data)
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     tournament_id = response.json()["id"]
 
     # Verify initial divisions

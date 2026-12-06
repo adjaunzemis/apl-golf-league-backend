@@ -72,7 +72,7 @@ def test_create_team_flight(
         "/teams/",
         json={"name": name, "flight_id": flight_id, "golfer_data": golfer_data},
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
 
     data = response.json()
     assert data["name"] == name

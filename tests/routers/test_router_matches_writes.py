@@ -88,7 +88,7 @@ def test_create_match_is_committed(league: League, session: Session, client_admi
             "away_team_id": league.home_team_id,
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     session.rollback()  # committed changes survive a rollback
     assert session.get(Match, response.json()["id"]) is not None
 

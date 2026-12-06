@@ -43,7 +43,7 @@ def read_matches(
     )
 
 
-@router.post("/", response_model=MatchRead)
+@router.post("/", status_code=HTTPStatus.CREATED, response_model=MatchRead)
 def create_match(
     *,
     session: Session = Depends(get_sql_db_session),

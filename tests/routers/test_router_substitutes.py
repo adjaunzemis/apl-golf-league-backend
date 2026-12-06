@@ -48,7 +48,7 @@ def test_create_substitute(session_with_substitutes, client_unauthorized):
     response = client_unauthorized.post(
         "/substitutes/", json={"flight_id": 1, "golfer_id": 5, "division_id": 1}
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     substitute_api = Substitute(**response.json())
     assert substitute_api.flight_id == 1
     assert substitute_api.golfer_id == 5

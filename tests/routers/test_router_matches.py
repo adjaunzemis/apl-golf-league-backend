@@ -71,7 +71,7 @@ def test_create_match(
             "away_score": away_score,
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
 
     data = response.json()
     assert data["flight_id"] == flight_id

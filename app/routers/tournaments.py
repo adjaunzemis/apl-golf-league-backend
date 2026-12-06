@@ -57,7 +57,7 @@ def read_tournament(
     return tournaments_service.get_tournament_data(session, tournament_id)
 
 
-@router.post("/", response_model=TournamentRead)
+@router.post("/", status_code=HTTPStatus.CREATED, response_model=TournamentRead)
 def create_tournament(
     *,
     session: Session = Depends(get_sql_db_session),

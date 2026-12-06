@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("base_records")
 
 def test_create_season_is_committed(session: Session, client_admin: TestClient):
     response = client_admin.post("/seasons/", json={"year": 2026})
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     session.rollback()
     assert session.exec(select(Season).where(Season.year == 2026)).one_or_none()
 
@@ -63,7 +63,7 @@ def test_create_golfer_is_committed(session: Session, client_unauthorized: TestC
             "email": "test@email.com",
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     session.rollback()
     assert session.get(Golfer, response.json()["id"]) is not None
 
@@ -98,7 +98,7 @@ def test_create_substitute_is_committed(
     response = client_unauthorized.post(
         "/substitutes/", json={"flight_id": 1, "golfer_id": 5, "division_id": 1}
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     session.rollback()
     assert session.exec(select(Substitute)).one_or_none() is not None
 
@@ -126,7 +126,7 @@ def test_create_flight_free_agent_is_committed(
             "cadence": FlightFreeAgentCadence.WEEKLY,
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     session.rollback()
     assert session.exec(select(FlightFreeAgent)).one_or_none() is not None
 
@@ -157,7 +157,7 @@ def test_create_tournament_free_agent_is_committed(
         "/free-agents/tournament/",
         json={"tournament_id": 1, "golfer_id": 5, "division_id": 1},
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     session.rollback()
     assert session.exec(select(TournamentFreeAgent)).one_or_none() is not None
 

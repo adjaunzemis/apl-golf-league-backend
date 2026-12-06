@@ -118,7 +118,11 @@ def read_qualifying_scores(
     ]
 
 
-@router.post("/qualifying-score/", response_model=QualifyingScoreRead)
+@router.post(
+    "/qualifying-score/",
+    status_code=status.HTTP_201_CREATED,
+    response_model=QualifyingScoreRead,
+)
 def create_qualifying_score(
     *,
     session: Session = Depends(get_sql_db_session),

@@ -70,7 +70,7 @@ def test_create_qualifying_score_first_score(
     response = client_admin.post(
         "/handicaps/qualifying-score/", json=qualifying_score(golfer.id, 15.0)
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
 
     session.rollback()  # committed changes survive a rollback
     session.expire_all()
@@ -85,7 +85,7 @@ def test_create_qualifying_score_updates_handicap_index(
     response = client_admin.post(
         "/handicaps/qualifying-score/", json=qualifying_score(golfer.id, 10.0)
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
 
     session.rollback()
     session.expire_all()
@@ -141,7 +141,7 @@ def test_create_qualifying_score_legacy_handicapping(
         params={"use_legacy_handicapping": True},
         json=qualifying_score(golfer.id, 10.0),
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
 
     session.rollback()
     session.expire_all()

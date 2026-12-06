@@ -33,7 +33,7 @@ def read_team(*, session: Session = Depends(get_sql_db_session), team_id: int):
     return teams_service.get_flight_team(session, team_id)
 
 
-@router.post("/", response_model=TeamRead)
+@router.post("/", status_code=HTTPStatus.CREATED, response_model=TeamRead)
 def create_team(
     *,
     session: Session = Depends(get_sql_db_session),

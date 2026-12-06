@@ -46,7 +46,7 @@ def test_create_season_non_admin(session_with_seasons, client_non_admin):
 
 def test_create_season(session_with_seasons, client_admin):
     response = client_admin.post("/seasons/", json={"year": 2026})
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_201_CREATED
     season_api = Season(**response.json())
     assert season_api.year == 2026
     assert not season_api.is_active

@@ -27,7 +27,7 @@ def read_course(*, session: Session = Depends(get_sql_db_session), course_id: in
     return courses_service.get_course(session, course_id)
 
 
-@router.post("/", response_model=CourseRead)
+@router.post("/", status_code=HTTPStatus.CREATED, response_model=CourseRead)
 def create_course(
     *,
     session: Session = Depends(get_sql_db_session),

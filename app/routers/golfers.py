@@ -48,7 +48,7 @@ def read_all_golfers(*, session: Session = Depends(get_sql_db_session)):
     return db_golfers.get_all(session=session)
 
 
-@router.post("/", response_model=GolferRead)
+@router.post("/", status_code=HTTPStatus.CREATED, response_model=GolferRead)
 def create_golfer(
     *, session: Session = Depends(get_sql_db_session), golfer: GolferCreate
 ):

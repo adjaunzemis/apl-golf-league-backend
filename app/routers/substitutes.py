@@ -19,7 +19,7 @@ def get_substitutes(
     return db_substitutes.get_substitutes(session, flight_id=flight_id)
 
 
-@router.post("/", response_model=Substitute)
+@router.post("/", status_code=status.HTTP_201_CREATED, response_model=Substitute)
 def create_substitute(
     *,
     session: Session = Depends(get_sql_db_session),

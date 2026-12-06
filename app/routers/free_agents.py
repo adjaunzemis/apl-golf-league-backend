@@ -20,7 +20,9 @@ def get_flight_free_agents(
     return db_free_agents.get_flight_free_agents(session, flight_id=flight_id)
 
 
-@router.post("/flight/", response_model=FlightFreeAgent)
+@router.post(
+    "/flight/", status_code=status.HTTP_201_CREATED, response_model=FlightFreeAgent
+)
 def create_flight_free_agent(
     *,
     session: Session = Depends(get_sql_db_session),
@@ -76,7 +78,11 @@ def get_tournament_free_agents(
     )
 
 
-@router.post("/tournament/", response_model=TournamentFreeAgent)
+@router.post(
+    "/tournament/",
+    status_code=status.HTTP_201_CREATED,
+    response_model=TournamentFreeAgent,
+)
 def create_tournament_free_agent(
     *,
     session: Session = Depends(get_sql_db_session),
