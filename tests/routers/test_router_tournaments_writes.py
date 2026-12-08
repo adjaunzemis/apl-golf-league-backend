@@ -12,6 +12,7 @@ from app.models.hole import Hole
 from app.models.hole_result import HoleResult
 from app.models.round import Round
 from app.models.tournament import Tournament
+from app.models.tournament_division_link import TournamentDivisionLink
 from app.models.tournament_round_link import TournamentRoundLink
 from app.models.user import User
 from tests.league_fixture import League
@@ -403,3 +404,63 @@ def test_update_tournament_without_body_id(
     assert response.json()["id"] == league.tournament_id
     assert len(tournament_names(session)) == count
     assert session.get(Tournament, league.tournament_id).name == "Renamed"
+
+
+# --- Division ids must belong to the tournament in the URL (#413) ----------------
+
+
+def division_payload(league: League, division_id: int) -> dict:
+    return {
+        "id": division_id,
+        "name": "Renamed",
+        "gender": "MENS",
+        "primary_tee_id": league.mens_tee_id,
+        "secondary_tee_id": league.ladies_tee_id,
+    }
+
+
+def test_update_tournament_with_flights_division(
+    league: League, session: Session, client_admin
+):
+    """The update used to change the flight's division and link it to this
+    tournament too."""
+    name_before = session.get(Division, league.flight_division_id).name
+
+    response = client_admin.put(
+        f"/tournaments/{league.tournament_id}",
+        json=tournament_payload(
+            course_id=league.course_id,
+            divisions=[division_payload(league, league.flight_division_id)],
+        ),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {
+        "detail": f"Division (id={league.flight_division_id}) belongs to another tournament"
+    }
+    session.rollback()
+    session.expire_all()
+    assert session.get(Division, league.flight_division_id).name == name_before
+    assert (
+        session.get(
+            TournamentDivisionLink, (league.tournament_id, league.flight_division_id)
+        )
+        is None
+    )
+
+
+def test_update_tournament_with_own_division(
+    league: League, session: Session, client_admin
+):
+    response = client_admin.put(
+        f"/tournaments/{league.tournament_id}",
+        json=tournament_payload(
+            course_id=league.course_id,
+            divisions=[division_payload(league, league.tournament_division_id)],
+        ),
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    session.rollback()
+    session.expire_all()
+    assert session.get(Division, league.tournament_division_id).name == "Renamed"

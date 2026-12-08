@@ -28,6 +28,7 @@ from app.models.tournament import (
     TournamentStatistics,
     TournamentTeamHandicapData,
 )
+from app.services import divisions as divisions_service
 from app.services import rounds as rounds_service
 from app.services.handicaps import get_handicap_index_data
 from app.utilities.apl_handicap_system import APLHandicapSystem
@@ -81,13 +82,20 @@ def update_tournament(
     """Saves changes to a tournament and its divisions.
 
     Raises NotFoundError if the tournament, or a division referenced by id,
-    doesn't exist, and ValidationError if the data names another tournament;
-    nothing is saved then.
+    doesn't exist, and ValidationError if the data names another tournament or
+    another tournament's or flight's division; nothing is saved then.
     """
-    if db_tournaments.get_by_id(session, tournament_id) is None:
+    tournament_db = db_tournaments.get_by_id(session, tournament_id)
+    if tournament_db is None:
         raise NotFoundError("Tournament not found")
     if tournament_data.id not in (None, tournament_id):
         raise ValidationError("Tournament id doesn't match the URL")
+    divisions_service.check_ids_belong_to(
+        session,
+        tournament_data.divisions or [],
+        {division.id for division in tournament_db.divisions},
+        owner="tournament",
+    )
     # TODO: Validate tournament data (e.g. division tees against tournament course tees)
     return _save_tournament(
         session, tournament_data.model_copy(update={"id": tournament_id})

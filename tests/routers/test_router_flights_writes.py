@@ -346,3 +346,79 @@ def test_update_flight_without_body_id(league: League, session: Session, client_
     assert response.json()["id"] == league.flight_id
     assert len(flight_names(session)) == count
     assert session.get(Flight, league.flight_id).name == "Renamed"
+
+
+# --- Division ids must belong to the flight in the URL (#413) --------------------
+
+
+def division_payload(league: League, division_id: int) -> dict:
+    return {
+        "id": division_id,
+        "name": "Renamed",
+        "gender": "MENS",
+        "primary_tee_id": league.mens_tee_id,
+        "secondary_tee_id": league.ladies_tee_id,
+    }
+
+
+@pytest.mark.parametrize("owner", ["other flight", "tournament"])
+def test_update_flight_with_another_owners_division(
+    league: League, session: Session, client_as, owner: str
+):
+    """The update used to change the named division and link it to this flight.
+    A flight editor could change any flight's or tournament's division."""
+    if owner == "tournament":
+        division_id = league.tournament_division_id
+    else:
+        division = Division(
+            name="Other", gender=TeeGender.MENS, primary_tee_id=league.mens_tee_id
+        )
+        session.add(division)
+        session.flush()
+        session.add(
+            FlightDivisionLink(
+                flight_id=league.other_flight_id, division_id=division.id
+            )
+        )
+        session.commit()
+        division_id = division.id
+    name_before = session.get(Division, division_id).name
+    client = client_as(
+        User(username="editor", is_admin=False, edit_flights=True, disabled=False)
+    )
+
+    response = client.put(
+        f"/flights/{league.flight_id}",
+        json=flight_payload(
+            course_id=league.course_id,
+            name="Not saved",
+            divisions=[division_payload(league, division_id)],
+        ),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {
+        "detail": f"Division (id={division_id}) belongs to another flight"
+    }
+    session.rollback()
+    session.expire_all()
+    assert session.get(Division, division_id).name == name_before
+    assert session.get(Flight, league.flight_id).name == "Test Flight"
+    assert session.get(FlightDivisionLink, (league.flight_id, division_id)) is None
+
+
+def test_update_flight_with_own_division(
+    league: League, session: Session, client_admin
+):
+    response = client_admin.put(
+        f"/flights/{league.flight_id}",
+        json=flight_payload(
+            course_id=league.course_id,
+            divisions=[division_payload(league, league.flight_division_id)],
+        ),
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    session.rollback()
+    session.expire_all()
+    assert session.get(Division, league.flight_division_id).name == "Renamed"

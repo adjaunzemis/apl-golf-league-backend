@@ -188,3 +188,22 @@ def test_ids_come_from_the_url(course: Course, session: Session):
         session, course.id, course_data(name="Renamed", tracks=[])
     )
     assert (renamed.id, renamed.name) == (course.id, "Renamed")
+
+
+def test_update_rejects_nested_ids_of_another_course(course: Course, session: Session):
+    """#413: a track, tee or hole id must already be in the same place."""
+    other = courses_service.create_course(session, course_data(name="Other"))
+    other_track = other.tracks[0]
+    own_track = course.tracks[0]
+
+    track = TrackData(id=other_track.id, name="Moved")
+    with pytest.raises(ValidationError, match="belongs to another course"):
+        courses_service.update_course(session, course.id, course_data(tracks=[track]))
+
+    tee = TeeData.model_validate(other_track.tees[0].model_dump() | {"holes": []})
+    track = TrackData(id=own_track.id, name="Front", tees=[tee])
+    with pytest.raises(ValidationError, match="belongs to another track"):
+        courses_service.update_course(session, course.id, course_data(tracks=[track]))
+
+    session.expire_all()
+    assert session.get(Track, other_track.id).course_id == other.id
