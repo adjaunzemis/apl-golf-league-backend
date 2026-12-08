@@ -69,7 +69,6 @@ def validate_course_data(
 
     _check_children_of_new_items_are_new(course_data)
 
-    # TODO: Check that existing (id != None) items exist
     # TODO: Check whether rounds exist on this course already - stop update? update rounds?
 
 
@@ -86,6 +85,48 @@ def _check_children_of_new_items_are_new(course_data: CourseData) -> None:
         check(track, "track", track.tees, "tees")
         for tee in track.tees:
             check(tee, "tee", tee.holes, "holes")
+
+
+def _check_ids_belong_to_course(
+    session: Session, course_id: int, course_data: CourseData
+) -> None:
+    """Each track, tee or hole id must name one that is already in the same
+    place: a track of this course, a tee of that track, a hole of that tee.
+    The upsert would otherwise change it and move it here from another course,
+    track or tee (#413).
+
+    Raises NotFoundError if the record doesn't exist, ValidationError if it is
+    elsewhere. New tracks and tees hold only new records
+    (`_check_children_of_new_items_are_new`), so their children are skipped.
+    """
+    course_db = db_courses.get_course(session, course_id)
+    tracks_db = {track.id: track for track in course_db.tracks}
+    for track in course_data.tracks:
+        if track.id is None:
+            continue
+        track_db = tracks_db.get(track.id)
+        if track_db is None:
+            if not db_courses.get_tracks_by_id(session, [track.id]):
+                raise NotFoundError(f"Track (id={track.id}) not found")
+            raise ValidationError(f"Track (id={track.id}) belongs to another course")
+
+        tees_db = {tee.id: tee for tee in track_db.tees}
+        for tee in track.tees:
+            if tee.id is None:
+                continue
+            tee_db = tees_db.get(tee.id)
+            if tee_db is None:
+                if db_courses.get_tee(session, tee.id) is None:
+                    raise NotFoundError(f"Tee (id={tee.id}) not found")
+                raise ValidationError(f"Tee (id={tee.id}) belongs to another track")
+
+            hole_ids = {hole.id for hole in tee_db.holes}
+            for hole in tee.holes:
+                if hole.id is None or hole.id in hole_ids:
+                    continue
+                if db_courses.get_hole(session, hole.id) is None:
+                    raise NotFoundError(f"Hole (id={hole.id}) not found")
+                raise ValidationError(f"Hole (id={hole.id}) belongs to another tee")
 
 
 def create_course(session: Session, course_data: CourseData) -> Course:
@@ -113,6 +154,7 @@ def update_course(session: Session, course_id: int, course_data: CourseData) -> 
         raise ValidationError("Course id doesn't match the URL")
     course_data = course_data.model_copy(update={"id": course_id})
     validate_course_data(session, course_data, exclude_course_id=course_id)
+    _check_ids_belong_to_course(session, course_id, course_data)
     return _save_course(session, course_data)
 
 

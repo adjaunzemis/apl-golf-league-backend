@@ -751,3 +751,151 @@ def test_update_course_without_body_id(
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"] == nested_course.id
     assert course_names(session) == ["Renamed"]
+
+
+# --- Nested ids must belong to the course in the URL (#413) ----------------------
+
+
+def tee_payload(**overrides) -> dict:
+    payload = {
+        "name": "Blue",
+        "gender": TeeGender.MENS,
+        "rating": 35.5,
+        "slope": 125,
+        "color": "blue",
+        "holes": [],
+    }
+    payload.update(overrides)
+    return payload
+
+
+@pytest.fixture()
+def other_course(session: Session) -> Course:
+    """A second course with one track, tee and hole."""
+    course = Course(name="Other Course", year=2024)
+    session.add(course)
+    session.flush()
+    track = Track(name="Other Track", course_id=course.id)
+    session.add(track)
+    session.flush()
+    tee = Tee(
+        name="Other Tee",
+        gender=TeeGender.MENS,
+        rating=36.0,
+        slope=130,
+        color="red",
+        track_id=track.id,
+    )
+    session.add(tee)
+    session.flush()
+    session.add(Hole(number=1, par=3, yardage=150, stroke_index=1, tee_id=tee.id))
+    session.commit()
+    return course
+
+
+@pytest.mark.parametrize(
+    "level, detail",
+    [
+        ("track", "Track (id={}) belongs to another course"),
+        ("tee", "Tee (id={}) belongs to another track"),
+        ("hole", "Hole (id={}) belongs to another tee"),
+    ],
+)
+def test_update_course_with_another_courses_nested_id(
+    nested_course: Course,
+    other_course: Course,
+    session: Session,
+    client_admin: TestClient,
+    level: str,
+    detail: str,
+):
+    """The update used to change the named record and move it to this course."""
+    own_track = nested_course.tracks[0]
+    own_tee = own_track.tees[0]
+    other_track = other_course.tracks[0]
+    other_tee = other_track.tees[0]
+    other_hole = other_tee.holes[0]
+    hole = {"number": 9, "par": 5, "yardage": 500, "stroke_index": 9}
+    if level == "track":
+        record_id = other_track.id
+        track = {"id": other_track.id, "name": "Moved", "tees": []}
+    elif level == "tee":
+        record_id = other_tee.id
+        track = {
+            "id": own_track.id,
+            "name": "Front",
+            "tees": [tee_payload(id=other_tee.id, name="Moved")],
+        }
+    else:
+        record_id = other_hole.id
+        track = {
+            "id": own_track.id,
+            "name": "Front",
+            "tees": [tee_payload(id=own_tee.id, holes=[hole | {"id": other_hole.id}])],
+        }
+
+    response = client_admin.put(
+        f"/courses/{nested_course.id}",
+        json=course_payload(id=nested_course.id, address="Not saved", tracks=[track]),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": detail.format(record_id)}
+    session.rollback()
+    session.expire_all()
+    assert session.get(Course, nested_course.id).address is None
+    assert session.get(Track, other_track.id).course_id == other_course.id
+    assert session.get(Tee, other_tee.id).track_id == other_track.id
+    assert session.get(Tee, other_tee.id).name == "Other Tee"
+    assert session.get(Hole, other_hole.id).tee_id == other_tee.id
+    assert session.get(Hole, other_hole.id).par == 3
+
+
+def test_update_course_with_tee_of_another_track(
+    nested_course: Course, session: Session, client_admin: TestClient
+):
+    """A tee can't be moved between tracks of the same course either."""
+    back = Track(name="Back", course_id=nested_course.id)
+    session.add(back)
+    session.commit()
+    front = nested_course.tracks[0]
+    tee = front.tees[0]
+
+    response = client_admin.put(
+        f"/courses/{nested_course.id}",
+        json=course_payload(
+            id=nested_course.id,
+            tracks=[{"id": back.id, "name": "Back", "tees": [tee_payload(id=tee.id)]}],
+        ),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"detail": f"Tee (id={tee.id}) belongs to another track"}
+    session.expire_all()
+    assert session.get(Tee, tee.id).track_id == front.id
+
+
+@pytest.mark.parametrize("level", ["tee", "hole"])
+def test_update_course_nested_tee_or_hole_not_found(
+    nested_course: Course, client_admin: TestClient, level: str
+):
+    track = nested_course.tracks[0]
+    tee = track.tees[0]
+    if level == "tee":
+        tees = [tee_payload(id=99999)]
+        detail = "Tee (id=99999) not found"
+    else:
+        hole = {"id": 99999, "number": 9, "par": 5, "yardage": 500, "stroke_index": 9}
+        tees = [tee_payload(id=tee.id, holes=[hole])]
+        detail = "Hole (id=99999) not found"
+
+    response = client_admin.put(
+        f"/courses/{nested_course.id}",
+        json=course_payload(
+            id=nested_course.id,
+            tracks=[{"id": track.id, "name": "Front", "tees": tees}],
+        ),
+    )
+
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": detail}

@@ -17,6 +17,7 @@ from app.models.flight import (
 )
 from app.models.match import MatchCreate, MatchSummary
 from app.models.team import Team
+from app.services import divisions as divisions_service
 from app.utilities.golfer_statistics import add_round
 
 
@@ -75,13 +76,20 @@ def update_flight(
     """Saves changes to a flight and its divisions.
 
     Raises NotFoundError if the flight, or a division referenced by id, doesn't
-    exist, and ValidationError if the data names another flight; nothing is
-    saved then.
+    exist, and ValidationError if the data names another flight or another
+    flight's or tournament's division; nothing is saved then.
     """
-    if db_flights.get_by_id(session, flight_id) is None:
+    flight_db = db_flights.get_by_id(session, flight_id)
+    if flight_db is None:
         raise NotFoundError("Flight not found")
     if flight_data.id not in (None, flight_id):
         raise ValidationError("Flight id doesn't match the URL")
+    divisions_service.check_ids_belong_to(
+        session,
+        flight_data.divisions or [],
+        {division.id for division in flight_db.divisions},
+        owner="flight",
+    )
     # TODO: Validate flight data (e.g. division tees against flight home-course tees)
     return _save_flight(session, flight_data.model_copy(update={"id": flight_id}))
 
