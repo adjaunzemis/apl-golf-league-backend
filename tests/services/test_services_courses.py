@@ -1,7 +1,7 @@
 import pytest
 from sqlmodel import Session, select
 
-from app.exceptions import ConflictError, NotFoundError
+from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.course import Course, CourseData, HoleData, TeeData, TrackData
 from app.models.tee import TeeGender
 from app.models.track import Track
@@ -166,3 +166,25 @@ def test_delete_course_commits(session: Session):
 def test_delete_course_not_found(session: Session):
     with pytest.raises(NotFoundError, match="Course not found"):
         courses_service.delete_course(session, 99999)
+
+
+def test_ids_come_from_the_url(course: Course, session: Session):
+    """#407: a create never names a record, a new item holds only new items,
+    and an update changes only the course in the URL."""
+    with pytest.raises(ValidationError, match="A new course can't have an id"):
+        courses_service.create_course(session, course_data(id=course.id, name="New"))
+
+    track = TrackData(id=course.tracks[0].id, name="Front")
+    with pytest.raises(ValidationError, match="A new course's tracks can't have ids"):
+        courses_service.create_course(session, course_data(name="New", tracks=[track]))
+
+    other = courses_service.create_course(session, course_data(name="Other"))
+    with pytest.raises(ValidationError, match="Course id doesn't match the URL"):
+        courses_service.update_course(
+            session, course.id, course_data(id=other.id, tracks=[])
+        )
+
+    renamed = courses_service.update_course(
+        session, course.id, course_data(name="Renamed", tracks=[])
+    )
+    assert (renamed.id, renamed.name) == (course.id, "Renamed")

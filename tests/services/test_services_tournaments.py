@@ -332,3 +332,24 @@ def test_get_statistics(session: Session, league: League):
 
 def test_get_statistics_without_rounds(session: Session):
     assert tournaments_service.get_statistics(session, 99999).golfers == []
+
+
+def test_ids_come_from_the_url(league: League, session: Session):
+    """#407: a create never names a record, and an update changes only the
+    tournament in the URL."""
+    data = TournamentCreate.model_validate(
+        session.get(Tournament, league.tournament_id).model_dump()
+    )
+    with pytest.raises(ValidationError, match="A new tournament can't have an id"):
+        tournaments_service.create_tournament(session, data)
+    other = tournaments_service.create_tournament(
+        session, data.model_copy(update={"id": None, "name": "Other"})
+    )
+    with pytest.raises(ValidationError, match="Tournament id doesn't match the URL"):
+        tournaments_service.update_tournament(session, other.id, data)
+
+    renamed = data.model_copy(update={"id": None, "name": "Renamed"})
+    tournament = tournaments_service.update_tournament(
+        session, league.tournament_id, renamed
+    )
+    assert (tournament.id, tournament.name) == (league.tournament_id, "Renamed")

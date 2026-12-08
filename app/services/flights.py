@@ -56,7 +56,15 @@ def get_flight_data(session: Session, flight_id: int) -> FlightData:
 
 
 def create_flight(session: Session, flight_data: FlightCreate) -> Flight:
-    """Saves a new flight with its divisions."""
+    """Saves a new flight with its divisions.
+
+    Raises ValidationError if the flight or a division has an id: creating
+    never changes an existing record (#407).
+    """
+    if flight_data.id is not None:
+        raise ValidationError("A new flight can't have an id")
+    if any(division.id is not None for division in flight_data.divisions or []):
+        raise ValidationError("A new flight's divisions can't have ids")
     # TODO: Validate flight data (e.g. division tees against flight home-course tees)
     return _save_flight(session, flight_data)
 
@@ -67,12 +75,15 @@ def update_flight(
     """Saves changes to a flight and its divisions.
 
     Raises NotFoundError if the flight, or a division referenced by id, doesn't
-    exist; nothing is saved then.
+    exist, and ValidationError if the data names another flight; nothing is
+    saved then.
     """
     if db_flights.get_by_id(session, flight_id) is None:
         raise NotFoundError("Flight not found")
+    if flight_data.id not in (None, flight_id):
+        raise ValidationError("Flight id doesn't match the URL")
     # TODO: Validate flight data (e.g. division tees against flight home-course tees)
-    return _save_flight(session, flight_data)
+    return _save_flight(session, flight_data.model_copy(update={"id": flight_id}))
 
 
 def delete_flight(session: Session, flight_id: int) -> None:
