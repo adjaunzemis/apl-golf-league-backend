@@ -1,10 +1,8 @@
 import os
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, func, select, text
 from sqlmodel import Session, SQLModel, create_engine
@@ -97,11 +95,6 @@ def sqlite_session():
         yield session
 
 
-@asynccontextmanager
-async def _no_lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    yield
-
-
 @pytest.fixture(scope="session")
 def _test_clients() -> Iterator[tuple[TestClient, TestClient]]:
     """Two clients shared by the whole run: one raises server errors, the other
@@ -109,20 +102,15 @@ def _test_clients() -> Iterator[tuple[TestClient, TestClient]]:
 
     Entering a TestClient starts one event loop (portal) for all its requests.
     Without it, Starlette starts one per request, and on Windows that socket
-    churn intermittently fails with WinError 10055 (#357). The app's lifespan,
-    which creates tables on the configured database, is replaced with a no-op:
-    tests get their database through the session override.
+    churn intermittently fails with WinError 10055 (#357). Tests get their
+    database through the session override; the app touches no database at
+    startup (#327).
     """
-    original_lifespan = app.router.lifespan_context
-    app.router.lifespan_context = _no_lifespan
-    try:
-        with (
-            TestClient(app) as client,
-            TestClient(app, raise_server_exceptions=False) as server_error_client,
-        ):
-            yield client, server_error_client
-    finally:
-        app.router.lifespan_context = original_lifespan
+    with (
+        TestClient(app) as client,
+        TestClient(app, raise_server_exceptions=False) as server_error_client,
+    ):
+        yield client, server_error_client
 
 
 def _client_for(
