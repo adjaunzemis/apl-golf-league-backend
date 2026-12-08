@@ -85,3 +85,23 @@ uv run alembic check                                             # models and mi
 ```
 
 The commands use the database from the app settings (`.env`). To target another database, add `-x db_url=postgresql+psycopg://user:password@host:5432/name`, as CI does.
+
+### Databases created before Alembic
+
+The first migration, `68f0bb117773_baseline_production_schema.py`, recreates the schema production and staging had before Alembic managed them. Those databases already have it, so mark them as being at that revision **once, before the first deployment that runs migrations**. Otherwise `alembic upgrade head` tries to create tables that exist, and the container fails to start.
+
+```shell
+uv run alembic -x db_url=postgresql+psycopg://user:password@host:5432/name stamp 68f0bb117773
+```
+
+Or run the same in a SQL client such as pgAdmin:
+
+```sql
+CREATE TABLE alembic_version (
+    version_num VARCHAR(32) NOT NULL,
+    CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
+);
+INSERT INTO alembic_version (version_num) VALUES ('68f0bb117773');
+```
+
+The next start of the container then applies the migrations after the baseline. A new, empty database needs no stamp: `upgrade head` builds it from the baseline.

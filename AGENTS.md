@@ -137,6 +137,7 @@ New and changed endpoints follow this. Existing endpoints are moved to it in sma
 ## 🔄 Migrations
 
 - Alembic migrations (`migrations/versions/`) are the only source of the schema; the app never creates tables. The container runs `alembic upgrade head` before starting the API
+- The first migration is a baseline of the production schema from before Alembic (names from its MySQL conversion included); don't edit it. Databases from before Alembic are stamped at it once (see `README.md`)
 - Every model change that affects the schema needs a migration in the same PR: generate it with `alembic revision --autogenerate -m "..."`, then review and edit it (autogenerate misses some changes, such as enum values)
 - Keep migrations small and reversible: CI upgrades an empty database to head, runs `alembic check` (models must match the migrations), then downgrades to base and upgrades again
 - Tests build their schema with `SQLModel.metadata.create_all`, so they don't check migrations
