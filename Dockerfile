@@ -44,4 +44,6 @@ ENV PATH="/.venv/bin:$PATH"
 
 # Bring the database schema up to date, then start the API. Migrations are the
 # only source of the schema (#327); the app no longer creates tables itself.
-CMD ["sh", "-c", "alembic -c /alembic.ini upgrade head && exec python -m app.main"]
+# Run Alembic as a module: the venv moved from /app/.venv, so its scripts'
+# shebangs point at a Python that does not exist.
+CMD ["sh", "-c", "python -m alembic -c /alembic.ini upgrade head && exec python -m app.main"]
