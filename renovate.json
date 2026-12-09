@@ -62,6 +62,19 @@
       "addLabels": [
         "docker"
       ]
+    },
+    {
+      "description": "CI's PostgreSQL stays on production's major version (15): upgrade production first, then raise this limit (#366)",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "postgres"
+      ],
+      "allowedVersions": "<16",
+      "addLabels": [
+        "docker"
+      ]
     }
   ],
   "assignees": [
