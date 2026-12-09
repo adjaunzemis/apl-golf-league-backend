@@ -20,7 +20,7 @@ if config.config_file_name is not None:
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
 import app.models
-from app.dependencies import get_sql_db_uri
+from app.dependencies import get_settings, get_sql_db_uri
 
 # Import every model module, so all tables are registered on SQLModel.metadata.
 # (app/models/__init__.py is empty, so `from app.models import *` imports none)
@@ -35,6 +35,21 @@ def database_url() -> str:
     return context.get_x_argument(as_dictionary=True).get("db_url") or (
         get_sql_db_uri()
     )
+
+
+def connect_args() -> dict[str, str]:
+    """Set the search_path to the app's schema, as the app's engine does.
+
+    The database role's default search_path may not include it, and then
+    nothing can be created ("no schema has been selected to create in").
+    With `-x db_url=...` the app settings may not exist: give the schema with
+    `-x schema=...`, or the role's default is used.
+    """
+    x_args = context.get_x_argument(as_dictionary=True)
+    schema = x_args.get("schema")
+    if schema is None and "db_url" not in x_args:
+        schema = get_settings().apl_golf_league_api_database_schema
+    return {"options": f"-c search_path={schema}"} if schema else {}
 
 
 print(f"Alembic sees {len(target_metadata.tables)} tables")
@@ -81,6 +96,7 @@ def run_migrations_online() -> None:
         {"sqlalchemy.url": database_url()},
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args(),
     )
 
     with connectable.connect() as connection:
