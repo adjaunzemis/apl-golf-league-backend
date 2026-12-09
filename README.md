@@ -104,4 +104,6 @@ CREATE TABLE public.alembic_version (
 INSERT INTO public.alembic_version (version_num) VALUES ('68f0bb117773');
 ```
 
+Connect as the API's database user (`APL_GOLF_LEAGUE_API_DATABASE_USER`), which must own the tables. Otherwise the migrations can't alter them or update `alembic_version`; give it the new table with `ALTER TABLE public.alembic_version OWNER TO <api_user>;`.
+
 The next start of the container then applies the migrations after the baseline. A new, empty database needs no stamp: `upgrade head` builds it from the baseline.
