@@ -14,10 +14,3 @@ def test_clients_keep_one_running_portal(
         for _ in range(3):
             assert client.get("/heartbeat/").status_code == 200
         assert client.portal is portal
-
-
-def test_app_lifespan_is_skipped(client_unauthorized: TestClient):
-    # The app's lifespan would create tables on the configured database
-    from app.api import app, lifespan
-
-    assert app.router.lifespan_context is not lifespan

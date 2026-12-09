@@ -1,3 +1,5 @@
+import importlib
+import pkgutil
 from logging.config import fileConfig
 
 from alembic import context
@@ -17,10 +19,38 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
-from app.dependencies import get_sql_db_uri
-from app.models import *  # noqa: F403 (IMPORTANT: import all models)
+import app.models
+from app.dependencies import get_settings, get_sql_db_uri
+
+# Import every model module, so all tables are registered on SQLModel.metadata.
+# (app/models/__init__.py is empty, so `from app.models import *` imports none)
+for module in pkgutil.iter_modules(app.models.__path__):
+    importlib.import_module(f"app.models.{module.name}")
 
 target_metadata = SQLModel.metadata
+
+
+def database_url() -> str:
+    """The app's database, or the one given with `alembic -x db_url=...`."""
+    return context.get_x_argument(as_dictionary=True).get("db_url") or (
+        get_sql_db_uri()
+    )
+
+
+def connect_args() -> dict[str, str]:
+    """Set the search_path to the app's schema, as the app's engine does.
+
+    The database role's default search_path may not include it, and then
+    nothing can be created ("no schema has been selected to create in").
+    With `-x db_url=...` the app settings may not exist: give the schema with
+    `-x schema=...`, or the role's default is used.
+    """
+    x_args = context.get_x_argument(as_dictionary=True)
+    schema = x_args.get("schema")
+    if schema is None and "db_url" not in x_args:
+        schema = get_settings().apl_golf_league_api_database_schema
+    return {"options": f"-c search_path={schema}"} if schema else {}
+
 
 print(f"Alembic sees {len(target_metadata.tables)} tables")
 
@@ -43,7 +73,7 @@ def run_migrations_offline() -> None:
 
     """
     context.configure(
-        url=get_sql_db_uri(),
+        url=database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -63,9 +93,10 @@ def run_migrations_online() -> None:
 
     """
     connectable = engine_from_config(
-        {"sqlalchemy.url": get_sql_db_uri()},
+        {"sqlalchemy.url": database_url()},
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args(),
     )
 
     with connectable.connect() as connection:

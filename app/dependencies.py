@@ -8,9 +8,6 @@ from sqlmodel import Session
 
 from app.config import get_settings as get_settings
 from app.database import users as db_users
-from app.database.session import (
-    create_sql_db_and_tables as create_sql_db_and_tables,
-)
 from app.database.session import get_sql_db_engine as get_sql_db_engine
 from app.database.session import get_sql_db_session as get_sql_db_session
 from app.database.session import get_sql_db_uri as get_sql_db_uri
