@@ -16,7 +16,7 @@ dependencies = [
     "loguru>=0.6.0,<1.0.0",
     "numpy>=1.22.0,<3.0.0",
     "passlib[bcrypt]>=1.7.4,<2.0.0",
-    "protobuf>=7.36.0,<7.37.0",
+    "protobuf>=7.37.0,<7.38.0",
     "pydantic-settings>=2.16.2,<3",
     "pydantic==2.14.4",
     "python-multipart>=0.0.31,<1.0.0",
