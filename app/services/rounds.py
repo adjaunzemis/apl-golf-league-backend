@@ -8,7 +8,6 @@ from sqlmodel import Session
 from app.database import courses as db_courses
 from app.database import golfers as db_golfers
 from app.database import rounds as db_rounds
-from app.database.handicaps import get_handicap_system_for_year
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.hole import Hole
 from app.models.hole_result import (
@@ -29,6 +28,7 @@ from app.models.round import (
 from app.utilities import scoring
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
+from app.utilities.handicap_systems import get_handicap_system_for_year
 
 
 @dataclass(frozen=True)
