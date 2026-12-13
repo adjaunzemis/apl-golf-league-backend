@@ -8,8 +8,7 @@ from app.models.match import (
     MatchValidationResponse,
 )
 from app.models.round import RoundValidationRequest, RoundValidationResponse
-from app.utilities.apl_handicap_system import APLHandicapSystem
-from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
+from app.utilities.handicap_systems import get_handicap_system_for_year
 
 
 def validate_round(round: RoundValidationRequest) -> RoundValidationResponse:
@@ -29,12 +28,7 @@ def validate_round(round: RoundValidationRequest) -> RoundValidationResponse:
         round data with validation
 
     """
-    # Determine handicapping system by year
-    # TODO: Make a utility/factory for this
-    if round.date_played.year >= 2022:
-        ahs = APLHandicapSystem()
-    else:
-        ahs = APLLegacyHandicapSystem()
+    ahs = get_handicap_system_for_year(round.date_played.year)
 
     # Prepare round response
     round_response = RoundValidationResponse(
@@ -96,13 +90,8 @@ def validate_match(match: MatchValidationRequest) -> MatchValidationResponse:
         match data with validation
 
     """
-    # Determine handicapping system by year
-    # TODO: Make a utility/factory for this
     date_played = match.home_team_rounds[0].date_played
-    if date_played.year >= 2022:
-        ahs = APLHandicapSystem()
-    else:
-        ahs = APLLegacyHandicapSystem()
+    ahs = get_handicap_system_for_year(date_played.year)
 
     # Validate rounds
     home_team_round_responses: list[RoundValidationResponse] = []
@@ -209,12 +198,7 @@ def compute_match_score(
         points earned by away team
 
     """
-    # Determine handicapping system by year
-    # TODO: Make a utility/factory for this
-    if date_played.year >= 2022:
-        ahs = APLHandicapSystem()
-    else:
-        ahs = APLLegacyHandicapSystem()
+    ahs = get_handicap_system_for_year(date_played.year)
 
     # Initialize team scores
     home_score = 0.0
