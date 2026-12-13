@@ -66,6 +66,21 @@ def test_get_match_ids(session: Session, league: League):
         ]
 
 
+def test_get_match_ids_for_year(session: Session, league: League):
+    old = Match(
+        flight_id=league.other_flight_id,  # a 2023 flight
+        week=1,
+        home_team_id=league.home_team_id,
+        away_team_id=league.away_team_id,
+    )
+    session.add(old)
+    session.commit()
+
+    assert db_matches.get_match_ids_for_year(session, 2024) == [league.match_id]
+    assert db_matches.get_match_ids_for_year(session, 2023) == [old.id]
+    assert db_matches.get_match_ids_for_year(session, 2022) == []
+
+
 def test_get_match(session: Session, league: League):
     assert db_matches.get_match(session, league.match_id).week == 3
     assert db_matches.get_match(session, 99999) is None
