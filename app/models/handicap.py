@@ -81,3 +81,40 @@ class HandicapUpdateStarted(APLGLBaseModel):
     prior_update_end: datetime
     force_update: bool
     dry_run: bool
+
+
+class HolePlayingInfo(APLGLBaseModel):
+    """What a golfer plays a hole with: handicap strokes and the most strokes
+    the league allows (2 x par + strokes)."""
+
+    hole_id: int
+    number: int
+    par: int
+    stroke_index: int
+    handicap_strokes: int
+    max_strokes: int
+
+
+class GolferPlayingHandicap(APLGLBaseModel):
+    """A golfer's playing handicap on a tee, with strokes for each hole."""
+
+    golfer_id: int
+    golfer_name: str
+    handicap_index: float | None
+    playing_handicap: int | None = Field(
+        description="None without an established handicap index"
+    )
+    holes: list[HolePlayingInfo]
+
+
+class TeePlayingHandicaps(APLGLBaseModel):
+    """Playing handicaps for golfers on a tee, for a blank scorecard."""
+
+    tee_id: int
+    tee_name: str
+    par: int
+    rating: float
+    slope: float
+    date_played: datetime
+    allowance: float
+    golfers: list[GolferPlayingHandicap]

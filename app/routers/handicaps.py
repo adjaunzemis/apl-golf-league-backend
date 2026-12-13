@@ -19,6 +19,7 @@ from app.models.handicap import (
     HandicapIndexData,
     HandicapUpdateStarted,
     ScoringRecordRound,
+    TeePlayingHandicaps,
 )
 from app.models.qualifying_score import (
     QualifyingScoreCreate,
@@ -27,7 +28,7 @@ from app.models.qualifying_score import (
 from app.models.round import RoundSummary
 from app.models.user import User
 from app.services import handicaps as handicaps_service
-from app.utilities.dates import default_handicap_window
+from app.utilities.dates import default_handicap_window, utc_now
 
 router = APIRouter(prefix="/handicaps", tags=["Handicaps"])
 
@@ -161,6 +162,23 @@ def delete_qualifying_score(
 ) -> None:
     # TODO: Validate current user credentials
     handicaps_service.delete_qualifying_score(session, qualifying_score_id)
+
+
+@router.get("/playing-handicaps", response_model=TeePlayingHandicaps)
+def get_playing_handicaps(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    tee_id: int = Query(..., description="Tee the golfers play"),
+    golfer_ids: list[int] = Query(..., description="Golfers, 1 to 8"),
+    date_played: datetime | None = Query(
+        default=None, description="Defaults to now (UTC)"
+    ),
+):
+    """Playing handicaps, and handicap and maximum strokes for each hole, for a
+    blank scorecard (#433)."""
+    return handicaps_service.get_playing_handicaps(
+        session, tee_id, golfer_ids, date_played or utc_now()
+    )
 
 
 @router.get("/{golfer_id}", response_model=GolferHandicapIndex)
