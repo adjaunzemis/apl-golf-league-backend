@@ -17,11 +17,14 @@ from app.models.hole_result import HoleResult, HoleResultValidationRequest
 from app.models.match import Match, MatchCreate, MatchData, MatchInput, MatchUpdate
 from app.models.round import (
     Round,
+    RoundInput,
     RoundType,
     RoundValidationRequest,
     RoundValidationResponse,
     ScoringType,
 )
+from app.models.tee import Tee
+from app.services import handicaps as handicaps_service
 from app.services import rounds as rounds_service
 from app.services import scoring as scoring_service
 from app.utilities.handicap_systems import get_handicap_system_for_year
@@ -79,9 +82,9 @@ def post_rounds(
 ) -> MatchData:
     """Saves the match's rounds with their hole results, and the match score.
 
-    The match points are computed from the rounds (#434). Points the client
-    sends are ignored; a difference from the computed points is logged, while
-    clients still send them. Everything is committed together, so a missing
+    Playing handicaps (#433) and match points (#434) are computed on the
+    server. Values the client still sends are ignored; a difference from the
+    computed value is logged, until clients stop sending them. Everything is committed together, so a missing
     record leaves nothing behind. Raises NotFoundError for a missing record,
     ValidationError if the week, the flight or a round's team isn't the
     match's, or a hole score is outside 1 to the maximum strokes, and
@@ -134,6 +137,9 @@ def post_rounds(
         tee_db = db_courses.get_tee(session, round_input.tee_id)
         if not tee_db:
             raise NotFoundError(f"Tee (id={round_input.tee_id}) not found")
+        playing_handicap = _playing_handicap(
+            session, match_db, match_input, round_input, golfers_db, tee_db
+        )
 
         round_db = db_rounds.create_round(
             session,
@@ -155,7 +161,7 @@ def post_rounds(
                 session,
                 round_id=round_db.id,
                 golfer_id=golfer_db.id,
-                playing_handicap=round_input.golfer_playing_handicap,
+                playing_handicap=playing_handicap,
             )
 
         hole_requests: list[HoleResultValidationRequest] = []
@@ -177,7 +183,7 @@ def post_rounds(
                 par=hole_db.par,
                 stroke_index=hole_db.stroke_index,
                 gross_score=hole_result_input.gross_score,
-                playing_handicap=round_input.golfer_playing_handicap,
+                playing_handicap=playing_handicap,
             )
             db_rounds.add_hole_result(
                 session,
@@ -194,7 +200,7 @@ def post_rounds(
         round_scored = scoring_service.validate_round(
             RoundValidationRequest(
                 date_played=match_input.date_played,
-                course_handicap=round_input.golfer_playing_handicap,
+                course_handicap=playing_handicap,
                 holes=sorted(hole_requests, key=lambda h: h.number),
             )
         )
@@ -265,3 +271,35 @@ def _match_points(
             f"differ from computed {home_score}-{away_score}; saving computed"
         )
     return home_score, away_score
+
+
+def _playing_handicap(
+    session: Session,
+    match_db: Match,
+    match_input: MatchInput,
+    round_input: RoundInput,
+    golfers_db: list[Golfer],
+    tee_db: Tee,
+) -> int:
+    """The playing handicap for a round (#433): computed from the golfer's
+    handicap index and the tee. The submitted one is kept only if it can't be
+    computed (a round for more than one golfer, or no established index)."""
+    submitted = round_input.golfer_playing_handicap
+    if len(golfers_db) != 1:
+        return submitted
+    holes = db_courses.get_holes_by_tee_id(session, tee_db.id)
+    computed = handicaps_service.playing_handicap_on_tee(
+        golfers_db[0], tee_db, holes, match_input.date_played
+    )
+    if computed is None:
+        logger.warning(
+            f"Match (id={match_db.id}): '{golfers_db[0].name}' has no handicap "
+            f"index, keeping the submitted playing handicap {submitted}"
+        )
+        return submitted
+    if computed != submitted:
+        logger.warning(
+            f"Match (id={match_db.id}): submitted playing handicap {submitted} for "
+            f"'{golfers_db[0].name}' differs from computed {computed}; saving computed"
+        )
+    return computed

@@ -13,7 +13,7 @@ from app.models.hole_result import HoleResult
 from app.models.match import Match
 from app.models.match_round_link import MatchRoundLink
 from app.models.user import User
-from tests.league_fixture import League
+from tests.league_fixture import League, set_playing_handicap
 
 
 @pytest.fixture()
@@ -121,6 +121,14 @@ def test_delete_match_not_found(client_admin: TestClient):
 
 
 # --- Posting match rounds ------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def golfers_play_to_4(league: League, session: Session) -> None:
+    """Both golfers' indexes give the playing handicap 4 the tests post, now
+    that the server computes it (#433)."""
+    for golfer_id in (league.home_golfer_id, league.away_golfer_id):
+        set_playing_handicap(session, league.mens_tee_id, golfer_id, 4)
 
 
 def match_rounds_payload(
@@ -284,6 +292,7 @@ def test_match_not_found_detail(client_admin: TestClient, method: str):
 
 def test_post_match_rounds_scores_holes(league, open_match, session, client_admin):
     payload = match_rounds_payload(session, league, open_match)
+    set_playing_handicap(session, league.mens_tee_id, league.home_golfer_id, 3)
     payload["rounds"][0]["golfer_playing_handicap"] = 3  # a stroke on holes 1-3
     # The most strokes allowed, 2 x par + 1 stroke, is over the adjusted cap
     payload["rounds"][0]["holes"] = [
