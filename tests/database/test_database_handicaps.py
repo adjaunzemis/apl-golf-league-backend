@@ -9,6 +9,7 @@ from app.models.golfer import Golfer, GolferAffiliation
 from app.models.handicap import HandicapIndex
 from app.models.qualifying_score import QualifyingScoreCreate, QualifyingScoreType
 from app.models.round import Round, RoundType, ScoringType
+from app.models.tee import TeeGender
 from tests.scoring_records import ScoringRecord, days_ago, today
 
 
@@ -202,3 +203,23 @@ def test_qualifying_score_crud(session: Session):
     # Nothing is committed
     session.rollback()
     assert db_handicap.get_qualifying_scores_for_golfer(session, golfer.id) == []
+
+
+@pytest.mark.parametrize("tee_gender", [*TeeGender, None])
+def test_qualifying_score_stores_tee_gender(session: Session, tee_gender):
+    golfer = Golfer(name="Qualifier", affiliation=GolferAffiliation.APL_EMPLOYEE)
+    session.add(golfer)
+    session.commit()
+
+    created = db_handicap.create_qualifying_score(
+        session,
+        qualifying_score_create(golfer.id).model_copy(
+            update={"tee_gender": tee_gender}
+        ),
+    )
+    session.commit()
+    session.expire_all()  # read the stored value, not the object in the session
+
+    assert (
+        db_handicap.get_qualifying_score(session, created.id).tee_gender == tee_gender
+    )

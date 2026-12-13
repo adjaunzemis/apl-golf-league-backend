@@ -103,6 +103,20 @@ def test_create_and_get_league_dues_payment(session: Session, golfer):
     assert db_payments.get_league_dues_payment(session, 99999) is None
 
 
+@pytest.mark.parametrize("dues_type", list(LeagueDuesType))
+def test_league_dues_payment_stores_type(session: Session, golfer, dues_type):
+    payment = db_payments.create_league_dues_payment(
+        session,
+        LeagueDuesPayment(
+            golfer_id=golfer.id, year=2025, type=dues_type, amount_due=45.0
+        ),
+    )
+    session.commit()
+    session.expire_all()  # read the stored value, not the object in the session
+
+    assert db_payments.get_league_dues_payment(session, payment.id).type == dues_type
+
+
 def test_update_league_dues_payment(session: Session, dues_payment):
     payment = db_payments.update_league_dues_payment(
         session, dues_payment.id, LeagueDuesPaymentUpdate(is_paid=True)
