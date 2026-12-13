@@ -18,7 +18,7 @@ from app.models.match import (
 )
 from app.models.user import User
 from app.services import matches as matches_service
-from app.utilities import scoring
+from app.services import scoring as scoring_service
 
 router = APIRouter(prefix="/matches", tags=["Matches"])
 
@@ -120,4 +120,4 @@ def post_match_rounds(
 
 @router.post("/validate/", response_model=MatchValidationResponse)
 def validate_match(*, match: MatchValidationRequest):
-    return scoring.validate_match(match)
+    return scoring_service.validate_match(match)
