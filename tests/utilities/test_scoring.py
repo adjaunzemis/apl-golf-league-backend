@@ -196,3 +196,29 @@ def test_compute_match_score(
     )
     assert home_score == expected_home_score
     assert away_score == expected_away_score
+
+
+@pytest.mark.parametrize(
+    "year, adjusted_gross_score",
+    [
+        # Legacy system (before 2022): course handicap 4 or less caps at par + 2
+        (2021, 6),
+        # APL system (2022 on): WHS net double bogey, par + 2 + 1 stroke
+        (2022, 7),
+    ],
+)
+def test_validate_round_uses_handicap_system_for_year_played(
+    year: int, adjusted_gross_score: int
+):
+    round_response = scoring.validate_round(
+        RoundValidationRequest(
+            course_handicap=2,
+            date_played=datetime(year, 7, 1, tzinfo=timezone.utc),
+            holes=[{"number": 1, "par": 4, "stroke_index": 1, "gross_score": 9}],
+        )
+    )
+
+    assert round_response.holes[0].handicap_strokes == 1
+    assert round_response.holes[0].adjusted_gross_score == adjusted_gross_score
+    assert round_response.holes[0].max_gross_score == 9
+    assert round_response.is_valid
