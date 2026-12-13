@@ -93,7 +93,6 @@ def validate_match(match: MatchValidationRequest) -> MatchValidationResponse:
 
     """
     date_played = match.home_team_rounds[0].date_played
-    ahs = get_handicap_system_for_year(date_played.year)
 
     # Validate rounds
     home_team_round_responses: list[RoundValidationResponse] = []
@@ -114,58 +113,77 @@ def validate_match(match: MatchValidationRequest) -> MatchValidationResponse:
     ) and all([response.is_valid for response in away_team_round_responses])
 
     if match_response.is_valid:
-        # Compute match hole-by-hole results and team net scores
-        match_hole_results: list[MatchHoleResult] = []
-
-        home_team_course_handicaps = [
-            r.course_handicap for r in match_response.home_team_rounds
-        ]
-        away_team_course_handicaps = [
-            r.course_handicap for r in match_response.away_team_rounds
-        ]
-
-        for hole_idx in range(len(match_response.home_team_rounds[0].holes)):
-            home_team_gross_scores = [
-                r.holes[hole_idx].gross_score for r in match_response.home_team_rounds
-            ]
-            away_team_gross_scores = [
-                r.holes[hole_idx].gross_score for r in match_response.away_team_rounds
-            ]
-
-            (
-                home_team_handicap_strokes,
-                away_team_handicap_strokes,
-            ) = ahs.compute_match_team_hole_handicap_strokes(
-                stroke_index=match_response.home_team_rounds[0]
-                .holes[hole_idx]
-                .stroke_index,
-                team_course_handicaps=home_team_course_handicaps,
-                opponent_course_handicaps=away_team_course_handicaps,
-            )
-
-            match_hole_results.append(
-                ahs.compute_match_hole_result(
-                    home_team_gross_scores=home_team_gross_scores,
-                    home_team_handicap_strokes=home_team_handicap_strokes,
-                    away_team_gross_scores=away_team_gross_scores,
-                    away_team_handicap_strokes=away_team_handicap_strokes,
-                )
-            )
-
-        # Compute match score. Total net uses the team handicap strokes for
-        # each hole, not each golfer's own strokes (#431, D1)
-        (home_score, away_score) = compute_match_score(
-            hole_winners=[r.winner for r in match_hole_results],
-            home_net_scores=[r.home_team_net_score for r in match_hole_results],
-            away_net_scores=[r.away_team_net_score for r in match_hole_results],
+        (
+            match_response.hole_results,
+            match_response.home_team_score,
+            match_response.away_team_score,
+        ) = compute_match_results(
+            home_team_rounds=home_team_round_responses,
+            away_team_rounds=away_team_round_responses,
             date_played=date_played,
         )
-        match_response.home_team_score = home_score
-        match_response.away_team_score = away_score
-        match_response.hole_results = match_hole_results
 
     # Return populated match response
     return match_response
+
+
+def compute_match_results(
+    home_team_rounds: list[RoundValidationResponse],
+    away_team_rounds: list[RoundValidationResponse],
+    date_played: datetime,
+) -> tuple[list[MatchHoleResult], float, float]:
+    """Hole-by-hole results and points for a match, from its scored rounds.
+
+    Team handicap strokes on each hole come from the difference between the
+    teams' summed course handicaps, allocated on the first home round's stroke
+    indexes. Doesn't check score validity: see validate_match.
+
+    Returns
+    -------
+    hole_results: list[MatchHoleResult]
+        team gross, strokes, net and winner for each hole
+    home_score: float
+        points earned by home team
+    away_score: float
+        points earned by away team
+
+    """
+    ahs = get_handicap_system_for_year(date_played.year)
+    home_team_course_handicaps = [r.course_handicap for r in home_team_rounds]
+    away_team_course_handicaps = [r.course_handicap for r in away_team_rounds]
+
+    hole_results: list[MatchHoleResult] = []
+    for hole_idx in range(len(home_team_rounds[0].holes)):
+        (
+            home_team_handicap_strokes,
+            away_team_handicap_strokes,
+        ) = ahs.compute_match_team_hole_handicap_strokes(
+            stroke_index=home_team_rounds[0].holes[hole_idx].stroke_index,
+            team_course_handicaps=home_team_course_handicaps,
+            opponent_course_handicaps=away_team_course_handicaps,
+        )
+        hole_results.append(
+            ahs.compute_match_hole_result(
+                home_team_gross_scores=[
+                    r.holes[hole_idx].gross_score for r in home_team_rounds
+                ],
+                home_team_handicap_strokes=home_team_handicap_strokes,
+                away_team_gross_scores=[
+                    r.holes[hole_idx].gross_score for r in away_team_rounds
+                ],
+                away_team_handicap_strokes=away_team_handicap_strokes,
+            )
+        )
+
+    # Total net uses the team handicap strokes for each hole, not each
+    # golfer's own strokes (#431, D1)
+    (home_score, away_score) = compute_match_score(
+        hole_winners=[r.winner for r in hole_results],
+        home_net_scores=[r.home_team_net_score for r in hole_results],
+        away_net_scores=[r.away_team_net_score for r in hole_results],
+        date_played=date_played,
+    )
+    return hole_results, home_score, away_score
 
 
 def compute_match_score(
