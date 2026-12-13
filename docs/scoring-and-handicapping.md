@@ -12,11 +12,11 @@ Sources:
 
 | Rule | Backend | Frontend copy still in use (to be removed, #431) |
 |---|---|---|
-| Playing handicap | Not yet; the client's value is stored (#433) | `shared/handicap.ts` `computePlayingHandicap` |
+| Playing handicap | `services/handicaps.playing_handicap_on_tee`; `GET /handicaps/playing-handicaps`; computed when match rounds are posted (tournaments: #436) | `shared/handicap.ts` `computePlayingHandicap` |
 | Strokes per hole | `utilities` handicap systems | `shared/handicap.ts` `computeHandicapStrokes` |
 | Adjusted gross score | `utilities` handicap systems | `qualifying-round-entry` (`par + 5`) |
 | Maximum strokes per hole | `services/scoring.validate_round` | `shared/scorecard/hole-score.ts`; tournaments use 1–15 |
-| Match points | `services/scoring.validate_match` (not yet used when posting, #434) | `flight-match-create` `computeTeam*Score` |
+| Match points | `services/scoring.compute_match_results`, computed when match rounds are posted | `flight-match-create` `computeTeam*Score` |
 | Hole and match winners for display | Not yet (#435) | `match-scorecard-score-line` |
 | Tournament team scores | `database/tournaments.py` (standings totals) | `tournament-scorecard-create`, `tournament-scorecard` |
 | Tournament handicaps | `services/tournaments.compile_tournament_handicaps` (admin report only) | `tournament-scorecard-create` (no allowance) |
@@ -42,7 +42,7 @@ A golfer's handicap for a round on a tee:
 
 - `index` is the golfer's 9-hole handicap index; `rating`, `slope` and `par` are the 9-hole tee's.
 - **Rounding (D2):** round half up, `floor(x + 0.5)`, as JavaScript's `Math.round` does, so 8.5 → 9 and −2.5 → −2. This matches every stored round. Python's `round` (half to even) must not be used.
-- **Which index (D3):** the weekly snapshot for the week the round was played. The league updates indexes every Sunday at midnight, and every match in a week uses the same index. Until #433, the frontend uses the golfer's stored index when scores are entered, which is the same when scores are posted in the week they were played.
+- **Which index (D3):** the weekly snapshot for the week the round was played. The league updates indexes every Sunday at midnight, and every match in a week uses the same index. **For now** the backend uses the golfer's stored index, as the frontend always has, which is the same when scores are posted in the week they were played. `services/handicaps.handicap_index_for_round` is the only place that picks the index, so the snapshot rule replaces it when the weekly update is reworked.
 - **No index (D8):** treated as scratch (0) where that happens today; see #153.
 - Tournaments apply an allowance on top; see [Tournament handicaps](#tournament-handicaps).
 
@@ -86,7 +86,7 @@ A flight match is two golfers a side over 9 holes (`services/scoring.validate_ma
 
 **Total net (D1)** adds up the team net on each hole, which is the team gross minus the team strokes. It does **not** add up each golfer's own net score. The two usually agree, but they differ when a nine's stroke indexes aren't all odd or all even, or when a doubled handicap is larger than 18.
 
-**Match winner (display):** not yet defined in the backend. The match scorecard currently picks the team with the lower sum of individual net scores, which can disagree with the points. #435 decides the rule; the proposal is the team with more points.
+**Match winner:** the team with more points. Equal points is a tie, and ties are allowed. The match scorecard currently picks the team with the lower sum of individual net scores, which the golden fixtures show agrees in practice; #435 moves it to the backend.
 
 Flight standings add up the stored match points (`home_score`, `away_score`).
 
@@ -110,7 +110,7 @@ The admin report `GET /tournaments/handicaps/{id}` (`compile_tournament_handicap
 - The index is the golfer's active index from rounds up to the tournament date, starting January 1 two years before it.
 - The course handicap is computed separately for the front and back tees of the golfer's division, then added: `round(allowance × (front + back))`. The allowance is 0.7 for a shamble and 1.0 otherwise.
 - Scramble team handicap (USGA recommendation): the golfers' handicaps sorted from lowest, weighted 25%, 20%, 15% and 10%. A team of 2 counts each golfer twice, and a team of 3 counts the middle golfer twice.
-- **Open (D4):** the tournament entry form computes a per-tee playing handicap with no allowance, and for scramble uses the first golfer's. Which handicap to store on tournament rounds is decided before #436.
+- **Stored on rounds (D4):** each tournament round is 9 holes on one tee, so its playing handicap is per tee: `round_half_up(allowance × course handicap on that tee)`. For a scramble, the team round's playing handicap is the weighting above, applied to the golfers' per-tee playing handicaps. A golfer without an index plays as scratch (0). The admin report shows the same per-tee values. Implemented in #436; until then the tournament entry form computes a per-tee handicap with no allowance, using the first golfer's for a scramble.
 
 ## Score differential
 
@@ -150,16 +150,16 @@ A golfer without a league index posts qualifying scores (`create_qualifying_scor
 
 ## Decisions
 
-Recorded in #431 on 2026-12-13:
+Recorded in #431 on 2026-12-13. The match winner is the team with more points, and ties are allowed.
 
 | | Decision |
 |---|---|
 | D1 | Match total net uses team strokes (team gross − team-difference strokes) |
 | D2 | Playing handicap rounds half up |
-| D3 | Playing handicap uses the weekly index snapshot for the week played |
-| D4 | Open: tournament handicaps stored on rounds (before #436) |
+| D3 | Playing handicap uses the weekly index snapshot for the week played. For now: the stored index, until the weekly update is reworked |
+| D4 | Tournament rounds store a per-tee playing handicap with the allowance; scramble uses the weighting of per-tee handicaps; no index plays as scratch |
 | D5 | Tournaments use the same maximum strokes per hole as flights |
-| D6 | The scorecard's 9-index hole-winner formula is checked against the backend by tests |
+| D6 | The scorecard's 9-index hole-winner formula matches the backend (golden fixtures, #446) |
 | D7 | Rounds are scored with the handicap system for the year played |
 | D8 | No established index: unchanged for now (#153) |
 | D9 | No stored results are changed until the audit (#432) is reviewed |

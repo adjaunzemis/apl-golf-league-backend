@@ -6,14 +6,24 @@ from sqlmodel import Session, select
 
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.flight import Flight
+from app.models.golfer import Golfer
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
 from app.models.match import Match, MatchCreate, MatchInput, MatchUpdate
 from app.models.match_round_link import MatchRoundLink
 from app.models.round import HoleResultInput, RoundInput
+from app.models.round_golfer_link import RoundGolferLink
 from app.services import matches as matches_service
 from app.utilities.handicap_systems import get_handicap_system_for_year
-from tests.league_fixture import League
+from tests.league_fixture import League, set_playing_handicap
+
+
+@pytest.fixture(autouse=True)
+def golfers_play_to_4(league: League, session: Session) -> None:
+    """Both golfers' indexes give the playing handicap 4 the tests post, now
+    that the server computes it (#433)."""
+    for golfer_id in (league.home_golfer_id, league.away_golfer_id):
+        set_playing_handicap(session, league.mens_tee_id, golfer_id, 4)
 
 
 @pytest.fixture()
@@ -252,6 +262,8 @@ def test_post_rounds_missing_hole_saves_nothing(
 def test_post_rounds_scores_with_handicap_system_for_date_played(
     league: League, open_match: Match, session: Session, year: int
 ):
+    for golfer_id in (league.home_golfer_id, league.away_golfer_id):
+        set_playing_handicap(session, league.mens_tee_id, golfer_id, 2)
     data = match_input(session, league, open_match)
     data.date_played = datetime(year, 6, 20, tzinfo=timezone.utc)
     # The most strokes allowed (2 x par + 1 stroke) is over both systems' caps
@@ -385,3 +397,47 @@ def test_post_rounds_needs_points_without_rounds_for_both_teams(
         matches_service.post_rounds(session, data)
     session.rollback()
     assert round_links(session, open_match.id) == []
+
+
+def test_post_rounds_computes_playing_handicaps(
+    league: League, open_match: Match, session: Session
+):
+    data = match_input(session, league, open_match)
+    data.rounds[0].golfer_playing_handicap = 9  # computed from the index: 4
+    messages: list[str] = []
+    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
+    try:
+        result = matches_service.post_rounds(session, data)
+    finally:
+        logger.remove(handler_id)
+
+    assert {r.golfer_playing_handicap for r in result.rounds} == {4}
+    assert any(
+        "submitted playing handicap 9 for 'Home Golfer' differs from computed 4" in m
+        for m in messages
+    )
+    session.rollback()
+    links = session.exec(
+        select(RoundGolferLink).where(
+            RoundGolferLink.round_id.in_(
+                [link.round_id for link in round_links(session, open_match.id)]
+            )
+        )
+    ).all()
+    assert {link.playing_handicap for link in links} == {4}
+
+
+def test_post_rounds_keeps_submitted_playing_handicap_without_index(
+    league: League, open_match: Match, session: Session
+):
+    golfer = session.get(Golfer, league.away_golfer_id)
+    golfer.handicap_index = None
+    session.add(golfer)
+    session.commit()
+    data = match_input(session, league, open_match)
+    data.rounds[1].golfer_playing_handicap = 6
+
+    result = matches_service.post_rounds(session, data)
+
+    away_round = next(r for r in result.rounds if r.team_id == league.away_team_id)
+    assert away_round.golfer_playing_handicap == 6
