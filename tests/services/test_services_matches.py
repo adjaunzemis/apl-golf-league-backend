@@ -9,7 +9,13 @@ from app.models.flight import Flight
 from app.models.golfer import Golfer
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
-from app.models.match import Match, MatchCreate, MatchInput, MatchUpdate
+from app.models.match import (
+    Match,
+    MatchCreate,
+    MatchHoleWinner,
+    MatchInput,
+    MatchUpdate,
+)
 from app.models.match_round_link import MatchRoundLink
 from app.models.round import HoleResultInput, RoundInput
 from app.models.round_golfer_link import RoundGolferLink
@@ -441,3 +447,72 @@ def test_post_rounds_keeps_submitted_playing_handicap_without_index(
 
     away_round = next(r for r in result.rounds if r.team_id == league.away_team_id)
     assert away_round.golfer_playing_handicap == 6
+
+
+# --- Results in the read model (#435) -------------------------------------------
+
+
+def test_get_match_data_has_hole_results_and_winner(league: League, session: Session):
+    data = matches_service.get_match_data(session, league.match_id)
+
+    # The fixture's rounds: home 4 vs away 8 gives the away team a stroke on
+    # each hole. Hole 1: 3 vs 4-1, tie. Hole 2: 3 vs 1-1, away. Hole 3: 7 vs 6-1.
+    assert [r.winner for r in data.hole_results] == [
+        MatchHoleWinner.TIE,
+        MatchHoleWinner.AWAY,
+        MatchHoleWinner.AWAY,
+    ]
+    assert [r.away_team_handicap_strokes for r in data.hole_results] == [1, 1, 1]
+    assert [r.home_team_handicap_strokes for r in data.hole_results] == [0, 0, 0]
+    # The winner comes from the stored points, 6.5 - 4.5
+    assert data.winner == MatchHoleWinner.HOME
+    assert data.winner_team_id == league.home_team_id
+
+
+@pytest.mark.parametrize(
+    "home_score, away_score, winner, winner_is_home",
+    [
+        (4.0, 7.0, MatchHoleWinner.AWAY, False),
+        (5.5, 5.5, MatchHoleWinner.TIE, None),
+        (None, None, None, None),
+    ],
+)
+def test_get_match_data_winner(
+    league: League,
+    session: Session,
+    home_score,
+    away_score,
+    winner,
+    winner_is_home,
+):
+    match = session.get(Match, league.match_id)
+    match.home_score, match.away_score = home_score, away_score
+    session.add(match)
+    session.commit()
+
+    data = matches_service.get_match_data(session, league.match_id)
+
+    assert data.winner == winner
+    expected_team = {True: league.home_team_id, False: league.away_team_id}.get(
+        winner_is_home
+    )
+    assert data.winner_team_id == expected_team
+
+
+def test_get_match_data_without_rounds(open_match: Match, session: Session):
+    data = matches_service.get_match_data(session, open_match.id)
+
+    assert data.hole_results == []
+    assert data.winner is None
+    assert data.winner_team_id is None
+
+
+def test_get_matches(league: League, open_match: Match, session: Session):
+    data = matches_service.get_matches(
+        session, team_id=league.home_team_id, offset=0, limit=100
+    )
+
+    assert data.num_matches == 2
+    by_id = {m.match_id: m for m in data.matches}
+    assert len(by_id[league.match_id].hole_results) == 3
+    assert by_id[open_match.id].hole_results == []
