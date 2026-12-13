@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 
+from loguru import logger
 from sqlmodel import Session
 
 from app.database import courses as db_courses
@@ -11,10 +12,18 @@ from app.database import matches as db_matches
 from app.database import rounds as db_rounds
 from app.database import teams as db_teams
 from app.exceptions import ConflictError, NotFoundError, ValidationError
-from app.models.hole_result import HoleResult
+from app.models.golfer import Golfer
+from app.models.hole_result import HoleResult, HoleResultValidationRequest
 from app.models.match import Match, MatchCreate, MatchData, MatchInput, MatchUpdate
-from app.models.round import Round, RoundType, ScoringType
+from app.models.round import (
+    Round,
+    RoundType,
+    RoundValidationRequest,
+    RoundValidationResponse,
+    ScoringType,
+)
 from app.services import rounds as rounds_service
+from app.services import scoring as scoring_service
 from app.utilities.handicap_systems import get_handicap_system_for_year
 
 
@@ -70,11 +79,14 @@ def post_rounds(
 ) -> MatchData:
     """Saves the match's rounds with their hole results, and the match score.
 
-    Everything is committed together, so a missing record leaves nothing
-    behind. Raises NotFoundError for a missing record, ValidationError if the
-    week, the flight or a round's team isn't the match's, and ConflictError if
-    rounds were already submitted or the flight is locked (unless
-    allow_locked_flight, for an admin correcting scores).
+    The match points are computed from the rounds (#434). Points the client
+    sends are ignored; a difference from the computed points is logged, while
+    clients still send them. Everything is committed together, so a missing
+    record leaves nothing behind. Raises NotFoundError for a missing record,
+    ValidationError if the week, the flight or a round's team isn't the
+    match's, or a hole score is outside 1 to the maximum strokes, and
+    ConflictError if rounds were already submitted or the flight is locked
+    (unless allow_locked_flight, for an admin correcting scores).
     """
     ahs = get_handicap_system_for_year(match_input.date_played.year)
 
@@ -102,6 +114,7 @@ def post_rounds(
             f"Rounds already submitted for match (id={match_input.match_id})"
         )
 
+    scored_rounds: list[tuple[int, RoundValidationResponse]] = []
     for round_input in match_input.rounds:
         golfers_db = []
         for golfer_id in round_input.golfer_ids:
@@ -145,10 +158,19 @@ def post_rounds(
                 playing_handicap=round_input.golfer_playing_handicap,
             )
 
+        hole_requests: list[HoleResultValidationRequest] = []
         for hole_result_input in round_input.holes:
             hole_db = db_courses.get_hole(session, hole_result_input.hole_id)
             if not hole_db:
                 raise NotFoundError(f"Hole (id={hole_result_input.hole_id}) not found")
+            hole_requests.append(
+                HoleResultValidationRequest(
+                    number=hole_db.number,
+                    par=hole_db.par,
+                    stroke_index=hole_db.stroke_index,
+                    gross_score=hole_result_input.gross_score,
+                )
+            )
 
             score = rounds_service.score_hole(
                 ahs,
@@ -169,14 +191,77 @@ def post_rounds(
                 ),
             )
 
+        round_scored = scoring_service.validate_round(
+            RoundValidationRequest(
+                date_played=match_input.date_played,
+                course_handicap=round_input.golfer_playing_handicap,
+                holes=sorted(hole_requests, key=lambda h: h.number),
+            )
+        )
+        if not round_scored.is_valid:
+            raise ValidationError(_invalid_scores_message(golfers_db, round_scored))
+        scored_rounds.append((team_db.id, round_scored))
+
+    home_score, away_score = _match_points(match_db, match_input, scored_rounds)
     db_matches.update_match(
         session,
         match_db.id,
-        MatchUpdate(
-            home_score=match_input.home_score, away_score=match_input.away_score
-        ),
+        MatchUpdate(home_score=home_score, away_score=away_score),
     )
 
     # Commit all rounds and the match score together
     session.commit()
     return get_match_data(session, match_input.match_id)
+
+
+def _invalid_scores_message(
+    golfers_db: list[Golfer], round_scored: RoundValidationResponse
+) -> str:
+    holes = ", ".join(
+        f"hole {hole.number} ({hole.gross_score}, allowed 1-{hole.max_gross_score})"
+        for hole in round_scored.holes
+        if not hole.is_valid
+    )
+    names = " and ".join(golfer_db.name for golfer_db in golfers_db)
+    return f"Invalid scores for {names}: {holes}"
+
+
+def _match_points(
+    match_db: Match,
+    match_input: MatchInput,
+    scored_rounds: list[tuple[int, RoundValidationResponse]],
+) -> tuple[float | None, float | None]:
+    """The match points from its rounds, or the submitted points if the rounds
+    can't be scored as a match (a team without rounds, or rounds with different
+    numbers of holes)."""
+    home_rounds = [
+        r for team_id, r in scored_rounds if team_id == match_db.home_team_id
+    ]
+    away_rounds = [
+        r for team_id, r in scored_rounds if team_id == match_db.away_team_id
+    ]
+    hole_counts = {len(r.holes) for r in home_rounds + away_rounds}
+    if not home_rounds or not away_rounds or len(hole_counts) != 1 or 0 in hole_counts:
+        if match_input.home_score is None or match_input.away_score is None:
+            raise ValidationError(
+                "Cannot compute match points: both teams need rounds with the same "
+                "holes"
+            )
+        logger.warning(
+            f"Match (id={match_db.id}): rounds can't be scored as a match, keeping "
+            f"the submitted points {match_input.home_score}-{match_input.away_score}"
+        )
+        return match_input.home_score, match_input.away_score
+
+    _, home_score, away_score = scoring_service.compute_match_results(
+        home_team_rounds=home_rounds,
+        away_team_rounds=away_rounds,
+        date_played=match_input.date_played,
+    )
+    submitted = (match_input.home_score, match_input.away_score)
+    if submitted != (None, None) and submitted != (home_score, away_score):
+        logger.warning(
+            f"Match (id={match_db.id}): submitted points {submitted[0]}-{submitted[1]} "
+            f"differ from computed {home_score}-{away_score}; saving computed"
+        )
+    return home_score, away_score
