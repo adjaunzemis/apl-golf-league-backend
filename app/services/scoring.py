@@ -1,3 +1,5 @@
+"""Scoring rules: validating rounds and matches, and match points (#431)."""
+
 from datetime import datetime
 
 from app.models.hole_result import HoleResultValidationResponse
