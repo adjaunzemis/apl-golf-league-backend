@@ -1,0 +1,165 @@
+# Scoring and handicapping rules
+
+The rules the league uses to score rounds, matches and tournaments, and to keep handicap indexes. The backend is meant to be their only implementation: the frontend sends raw input (golfer and tee ids, dates, gross scores) and shows what the API returns. Moving the remaining frontend copies is tracked in #431.
+
+Each rule lists where it is implemented. When a rule changes, change the code, its tests and this document in the same PR.
+
+Sources:
+- [APL Golf League Handicapping](http://aplgolfleague.com/APL_Golf/handicap.html) (last updated 2014)
+- [USGA Rules of Handicapping (2020)](https://www.usga.org/handicapping/roh/2020-rules-of-handicapping.html) (RoH), which the league follows except where noted
+
+## Status
+
+| Rule | Backend | Frontend copy still in use (to be removed, #431) |
+|---|---|---|
+| Playing handicap | Not yet; the client's value is stored (#433) | `shared/handicap.ts` `computePlayingHandicap` |
+| Strokes per hole | `utilities` handicap systems | `shared/handicap.ts` `computeHandicapStrokes` |
+| Adjusted gross score | `utilities` handicap systems | `qualifying-round-entry` (`par + 5`) |
+| Maximum strokes per hole | `services/scoring.validate_round` | `shared/scorecard/hole-score.ts`; tournaments use 1–15 |
+| Match points | `services/scoring.validate_match` (not yet used when posting, #434) | `flight-match-create` `computeTeam*Score` |
+| Hole and match winners for display | Not yet (#435) | `match-scorecard-score-line` |
+| Tournament team scores | `database/tournaments.py` (standings totals) | `tournament-scorecard-create`, `tournament-scorecard` |
+| Tournament handicaps | `services/tournaments.compile_tournament_handicaps` (admin report only) | `tournament-scorecard-create` (no allowance) |
+| Score differential | `utilities` handicap systems | `qualifying-round-entry` |
+| Handicap index | `services/handicaps` | none |
+
+## Handicap systems by year
+
+All league rounds are 9 holes, so every index, course handicap and differential is for 9 holes.
+
+| Rounds played | System | Class |
+|---|---|---|
+| Before 2022 | APL legacy: pre-2020 USGA Equitable Stroke Control for the hole maximum | `APLLegacyHandicapSystem` |
+| 2022 on | APL: WHS net double bogey for the hole maximum | `APLHandicapSystem` |
+
+`app/utilities/handicap_systems.get_handicap_system_for_year` is the only place that picks one. Rounds are scored with the system for the year they were played (decision D7). Both inherit from `WorldHandicapSystem` and override only what differs.
+
+## Playing handicap
+
+A golfer's handicap for a round on a tee:
+
+    playing handicap = round_half_up(index × slope / 113 + (rating − par))
+
+- `index` is the golfer's 9-hole handicap index; `rating`, `slope` and `par` are the 9-hole tee's.
+- **Rounding (D2):** round half up, `floor(x + 0.5)`, as JavaScript's `Math.round` does, so 8.5 → 9 and −2.5 → −2. This matches every stored round. Python's `round` (half to even) must not be used.
+- **Which index (D3):** the weekly snapshot for the week the round was played. The league updates indexes every Sunday at midnight, and every match in a week uses the same index. Until #433, the frontend uses the golfer's stored index when scores are entered, which is the same when scores are posted in the week they were played.
+- **No index (D8):** treated as scratch (0) where that happens today; see #153.
+- Tournaments apply an allowance on top; see [Tournament handicaps](#tournament-handicaps).
+
+Example: index 8.4 on a tee with slope 125, rating 35.5 and par 36: 8.4 × 125/113 − 0.5 = 8.79, so 9.
+
+## Handicap strokes per hole
+
+The 9-hole playing handicap is doubled and allocated over the 18-hole stroke indexes (1 = hardest), as WHS allocates an 18-hole course handicap (`compute_hole_handicap_strokes`):
+
+    h = 2 × playing handicap
+    strokes = floor(h / 18) + (1 if h mod 18 ≥ stroke index else 0)
+
+For a plus handicap (h < 0), the golfer gives a stroke back (−1) on each hole whose stroke index is greater than 18 + h, the easiest holes.
+
+Example: playing handicap 4 (h = 8) on a front nine with stroke indexes 1, 3, …, 17: one stroke on indexes 1, 3, 5 and 7.
+
+## Adjusted gross score (hole maximum for handicapping)
+
+The most a hole counts for handicap purposes (`compute_hole_adjusted_gross_score`, `compute_hole_maximum_score`):
+
+- **APL (2022 on):** net double bogey, `min(par + 2 + strokes, par + 5)`, with `strokes` as above. Without an established handicap, `par + 5`.
+- **Legacy (before 2022):** USGA ESC by 9-hole course handicap: 4 or less, double bogey (`par + 2`); 5–9, 7; 10–14, 8; 15–19, 9; 20 or more, 10. Without an established handicap, 10.
+
+## Maximum strokes per hole (pace of play)
+
+A league rule separate from the handicapping maximum. A hole's gross score must be from 1 to `2 × par + strokes` (`compute_hole_maximum_strokes`); `validate_round` marks any other score invalid.
+
+- **Tournaments (D5):** the same rule. The tournament entry form's 1–15 limit is replaced when tournament posting validates scores (#436).
+
+## Flight match scoring
+
+A flight match is two golfers a side over 9 holes (`services/scoring.validate_match`).
+
+**Team strokes on each hole.** Each team's handicap is the sum of its golfers' playing handicaps. Only the team with the higher handicap gets strokes: the difference, allocated as in [Handicap strokes per hole](#handicap-strokes-per-hole) (`compute_match_team_hole_handicap_strokes`).
+
+**Hole winner.** Team net on a hole = the team's gross (both golfers' scores added) − its team strokes on the hole. The lower team net wins the hole.
+
+**Points** (`compute_match_score`), 11 in all:
+- each hole: 1 to the winner, or 0.5 each for a tie;
+- total net: 2 to the team with the lower total of its hole team nets, or 1 each for a tie.
+
+**Total net (D1)** adds up the team net on each hole, which is the team gross minus the team strokes. It does **not** add up each golfer's own net score. The two usually agree, but they differ when a nine's stroke indexes aren't all odd or all even, or when a doubled handicap is larger than 18.
+
+**Match winner (display):** not yet defined in the backend. The match scorecard currently picks the team with the lower sum of individual net scores, which can disagree with the points. #435 decides the rule; the proposal is the team with more points.
+
+Flight standings add up the stored match points (`home_score`, `away_score`).
+
+## Tournament scoring
+
+Formats come from the tournament's flags (`strokeplay`, `bestball`, `scramble`, `shamble`, `individual`):
+
+| Format | Team score on a hole |
+|---|---|
+| Best ball (`bestball = N`) | The sum of the N lowest scores, gross and net separately; par for the hole is N × par |
+| Scramble | One score per hole for the team |
+| Sum (default) | All golfers' scores added |
+| Individual | Each golfer's own round |
+
+The standings total is computed in `database/tournaments.get_standings` (to move into a service, #436). If a team has fewer golfers than N, all of its scores count (to be decided in #436).
+
+### Tournament handicaps
+
+The admin report `GET /tournaments/handicaps/{id}` (`compile_tournament_handicaps`):
+
+- The index is the golfer's active index from rounds up to the tournament date, starting January 1 two years before it.
+- The course handicap is computed separately for the front and back tees of the golfer's division, then added: `round(allowance × (front + back))`. The allowance is 0.7 for a shamble and 1.0 otherwise.
+- Scramble team handicap (USGA recommendation): the golfers' handicaps sorted from lowest, weighted 25%, 20%, 15% and 10%. A team of 2 counts each golfer twice, and a team of 3 counts the middle golfer twice.
+- **Open (D4):** the tournament entry form computes a per-tee playing handicap with no allowance, and for scramble uses the first golfer's. Which handicap to store on tournament rounds is decided before #436.
+
+## Score differential
+
+For a round's total adjusted gross score (`compute_score_differential`):
+
+    differential = (113 / slope) × (adjusted gross − rating − playing conditions correction)
+
+The result is rounded to the nearest tenth. The playing conditions correction is always 0 in the league.
+
+Example: adjusted gross 42, rating 35.5, slope 125: 113/125 × 6.5 = 5.88, so 5.9.
+
+## Handicap index
+
+The league index (`APLLegacyHandicapSystem.compute_handicap_index`, used by both systems):
+
+| Differentials in the record | Used |
+|---|---|
+| 1–3 | lowest 1 |
+| 4–5 | average of lowest 2 |
+| 6–7 | average of lowest 3 |
+| 8–9 | average of lowest 4 |
+| 10 or more | average of lowest 5 |
+
+The index is 0.96 × that average, **truncated** to a tenth, with a maximum of 30.0.
+
+**Scoring record:** the golfer's most recent individual rounds (`get_rounds_in_scoring_record`), at most 10 for the weekly update. Rounds start January 1 three years before the update (the weekly update) or two years before (the API default). If there are fewer than 2 rounds, the golfer's qualifying scores from that period are added.
+
+**Weekly update** (`services/handicaps.update_golfer_handicaps`): runs for the week ending Sunday at midnight. A golfer's index changes when the recomputed index differs from the stored one, or when a pending round has moved into the active record. The handicapper gets an email report.
+
+## Qualifying scores
+
+A golfer without a league index posts qualifying scores (`create_qualifying_score`). Once there are two or more, the index is computed from their differentials.
+
+- **Qualifying round:** each hole is adjusted to at most `par + 5`. The differential is computed from the total, as above.
+- **Official handicap index:** stored as two qualifying scores, each with a differential of half the official index.
+- Today the frontend computes the differentials, the split, `year` and the date. They move to the backend in #437.
+
+## Decisions
+
+Recorded in #431 on 2026-12-13:
+
+| | Decision |
+|---|---|
+| D1 | Match total net uses team strokes (team gross − team-difference strokes) |
+| D2 | Playing handicap rounds half up |
+| D3 | Playing handicap uses the weekly index snapshot for the week played |
+| D4 | Open: tournament handicaps stored on rounds (before #436) |
+| D5 | Tournaments use the same maximum strokes per hole as flights |
+| D6 | The scorecard's 9-index hole-winner formula is checked against the backend by tests |
+| D7 | Rounds are scored with the handicap system for the year played |
+| D8 | No established index: unchanged for now (#153) |
+| D9 | No stored results are changed until the audit (#432) is reviewed |
