@@ -1,3 +1,4 @@
+import pytest
 from sqlmodel import Session
 
 from app.database import divisions as db_divisions
@@ -13,6 +14,16 @@ def test_get_division(session: Session):
     result = db_divisions.get_division(session, division.id)
     assert result is not None
     assert result.name == "Middle"
+
+
+@pytest.mark.parametrize("gender", list(TeeGender))
+def test_division_stores_gender(session: Session, gender):
+    division = Division(name="Middle", gender=gender)
+    session.add(division)
+    session.commit()
+    session.expire_all()  # read the stored value, not the object in the session
+
+    assert db_divisions.get_division(session, division.id).gender == gender
 
 
 def test_get_division_not_found(session: Session):
