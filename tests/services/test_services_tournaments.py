@@ -11,11 +11,13 @@ from app.exceptions import (
 )
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.hole import Hole
+from app.models.hole_result import HoleResult
 from app.models.round import HoleResultInput, Round, RoundInput
 from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.models.tournament import Tournament, TournamentCreate, TournamentInput
 from app.services import tournaments as tournaments_service
+from app.utilities.handicap_systems import get_handicap_system_for_year
 from tests.league_fixture import League
 
 
@@ -353,3 +355,30 @@ def test_ids_come_from_the_url(league: League, session: Session):
         session, league.tournament_id, renamed
     )
     assert (tournament.id, tournament.name) == (league.tournament_id, "Renamed")
+
+
+@pytest.mark.parametrize("year", [2021, 2024])
+def test_post_rounds_scores_with_handicap_system_for_date_played(
+    league: League, session: Session, year: int
+):
+    data = rounds_input(session, league, golfer_playing_handicap=2)
+    data.date_played = datetime(year, 7, 1, tzinfo=timezone.utc)
+    for hole_input in data.rounds[0].holes:
+        hole_input.gross_score = 9
+
+    (summary,) = tournaments_service.post_rounds(session, data)
+
+    ahs = get_handicap_system_for_year(year)
+    hole_results = session.exec(
+        select(HoleResult).where(HoleResult.round_id == summary.round_id)
+    ).all()
+    assert len(hole_results) > 0
+    for hole_result in hole_results:
+        assert hole_result.adjusted_gross_score == (
+            ahs.compute_hole_adjusted_gross_score(
+                par=hole_result.hole.par,
+                stroke_index=hole_result.hole.stroke_index,
+                score=9,
+                course_handicap=2,
+            )
+        )

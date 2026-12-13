@@ -15,7 +15,7 @@ from app.models.hole_result import HoleResult
 from app.models.match import Match, MatchCreate, MatchData, MatchInput, MatchUpdate
 from app.models.round import Round, RoundType, ScoringType
 from app.services import rounds as rounds_service
-from app.utilities.apl_handicap_system import APLHandicapSystem
+from app.utilities.handicap_systems import get_handicap_system_for_year
 
 
 def get_match_data(session: Session, match_id: int) -> MatchData:
@@ -76,7 +76,7 @@ def post_rounds(
     rounds were already submitted or the flight is locked (unless
     allow_locked_flight, for an admin correcting scores).
     """
-    ahs = APLHandicapSystem()
+    ahs = get_handicap_system_for_year(match_input.date_played.year)
 
     match_db = db_matches.get_match(session, match_input.match_id)
     if not match_db:
