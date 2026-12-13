@@ -61,27 +61,6 @@ class MatchReadWithData(MatchRead):
     rounds: list[RoundReadWithData] = Field(default_factory=list)
 
 
-class MatchSummary(APLGLBaseModel):
-    match_id: int
-    home_team_id: int
-    home_team_name: str
-    away_team_id: int
-    away_team_name: str
-    flight_name: str
-    week: int
-    home_score: float | None = None
-    away_score: float | None = None
-
-
-class MatchData(MatchSummary):
-    rounds: list[RoundResults] | None = Field(default_factory=list)
-
-
-class MatchDataWithCount(APLGLBaseModel):
-    num_matches: int
-    matches: list[MatchData]
-
-
 class MatchHoleWinner(DisplayEnum):
     """Indicates which team won the hole during the match."""
 
@@ -100,6 +79,41 @@ class MatchHoleResult(APLGLBaseModel):
     away_team_net_score: int
     away_team_handicap_strokes: int
     winner: MatchHoleWinner
+
+
+class MatchSummary(APLGLBaseModel):
+    match_id: int
+    home_team_id: int
+    home_team_name: str
+    away_team_id: int
+    away_team_name: str
+    flight_name: str
+    week: int
+    home_score: float | None = None
+    away_score: float | None = None
+
+
+class MatchData(MatchSummary):
+    rounds: list[RoundResults] | None = Field(default_factory=list)
+    hole_results: list[MatchHoleResult] = Field(
+        default_factory=list,
+        description=(
+            "Team gross, handicap strokes, net and winner for each hole, from the "
+            "stored rounds; empty if the match has no scored rounds (#435)"
+        ),
+    )
+    winner: MatchHoleWinner | None = Field(
+        default=None,
+        description="The team with more points, or a tie; None until scored",
+    )
+    winner_team_id: int | None = Field(
+        default=None, description="The winning team; None for a tie or until scored"
+    )
+
+
+class MatchDataWithCount(APLGLBaseModel):
+    num_matches: int
+    matches: list[MatchData]
 
 
 class MatchValidationRequest(APLGLBaseModel):
