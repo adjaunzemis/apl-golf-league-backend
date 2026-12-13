@@ -22,6 +22,7 @@ from app.routers import (
     officers,
     payments,
     rounds,
+    scoring,
     seasons,
     substitutes,
     teams,
@@ -130,3 +131,4 @@ app.include_router(matches.router, dependencies=[Depends(log_request_data)])
 app.include_router(officers.router, dependencies=[Depends(log_request_data)])
 app.include_router(handicaps.router, dependencies=[Depends(log_request_data)])
 app.include_router(payments.router, dependencies=[Depends(log_request_data)])
+app.include_router(scoring.router, dependencies=[Depends(log_request_data)])
