@@ -4,6 +4,8 @@ from sqlmodel import Field, Relationship
 
 from app.models.base import APLGLBaseModel, DisplayEnum
 from app.models.flight import Flight, FlightRead
+from app.models.handicap import HolePlayingInfo
+from app.models.hole_result import HoleResultValidationResponse
 from app.models.match_round_link import MatchRoundLink
 from app.models.round import (
     Round,
@@ -140,3 +142,72 @@ class MatchInput(APLGLBaseModel):
     home_score: float | None = None
     away_score: float | None = None
     rounds: list[RoundInput]
+
+
+class MatchPreviewRound(APLGLBaseModel):
+    """A round in a match preview: the playing handicap the server computed,
+    and each hole's strokes, net, maximum and validity."""
+
+    team_id: int
+    golfer_ids: list[int]
+    tee_id: int
+    playing_handicap: int
+    holes: list[HoleResultValidationResponse]
+    is_valid: bool
+
+
+class MatchPreview(APLGLBaseModel):
+    """What posting the match's rounds would give, without saving them (#434).
+
+    Hole results show the team strokes on every hole even before scores are
+    entered (a gross score of 0); winners and points mean something only for
+    entered holes. Points and the winner are given only when every hole score
+    is valid."""
+
+    match_id: int
+    rounds: list[MatchPreviewRound]
+    hole_results: list[MatchHoleResult] = Field(
+        default_factory=list,
+        description="Empty unless both teams have rounds with the same holes",
+    )
+    is_valid: bool
+    home_score: float | None = None
+    away_score: float | None = None
+    winner: MatchHoleWinner | None = None
+    winner_team_id: int | None = None
+
+
+class ScorecardGolfer(APLGLBaseModel):
+    """A golfer who can play in the match, with the default tee for their
+    division on the track and what they play it with."""
+
+    golfer_id: int
+    golfer_name: str
+    role: str
+    division_id: int | None
+    division_name: str
+    tee_id: int | None = Field(
+        description="The division's tee on the track; None if it has none"
+    )
+    handicap_index: float | None = None
+    playing_handicap: int | None = None
+    holes: list[HolePlayingInfo] = Field(default_factory=list)
+
+
+class ScorecardTeam(APLGLBaseModel):
+    team_id: int
+    team_name: str
+    golfers: list[ScorecardGolfer]
+
+
+class MatchScorecard(APLGLBaseModel):
+    """What a blank match scorecard needs: both teams' golfers with their
+    default tees, playing handicaps and strokes for each hole (#434)."""
+
+    match_id: int
+    flight_id: int
+    week: int
+    track_id: int
+    date_played: datetime
+    home_team: ScorecardTeam
+    away_team: ScorecardTeam
