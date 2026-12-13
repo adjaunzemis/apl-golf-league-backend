@@ -315,3 +315,29 @@ def league(session: Session) -> League:
         away_round_id=away_round.id,
         tournament_round_id=tournament_round.id,
     )
+
+
+def set_playing_handicap(
+    session: Session, tee_id: int, golfer_id: int, playing_handicap: int
+) -> None:
+    """Gives the golfer the handicap index that plays to `playing_handicap` on
+    the tee, which is rated at its par. The fixture's tees are 3-hole tees with
+    9-hole ratings, so without this every playing handicap would be over 20.
+    For tests of server-computed playing handicaps (#433)."""
+    from app.utilities.apl_handicap_system import APLHandicapSystem
+
+    tee = session.get(Tee, tee_id)
+    tee.rating = float(sum(HOLE_PARS.values()))
+    golfer = session.get(Golfer, golfer_id)
+    golfer.handicap_index = round(playing_handicap * 113 / tee.slope, 1)
+    assert (
+        APLHandicapSystem().compute_playing_handicap(
+            par=sum(HOLE_PARS.values()),
+            rating=tee.rating,
+            slope=tee.slope,
+            handicap_index=golfer.handicap_index,
+        )
+        == playing_handicap
+    )
+    session.add_all([tee, golfer])
+    session.commit()

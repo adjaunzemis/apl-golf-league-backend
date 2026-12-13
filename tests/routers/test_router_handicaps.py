@@ -205,3 +205,42 @@ def test_read_golfer_handicap_index_without_history(league, client_unauthorized)
     response = client_unauthorized.get(f"/handicaps/{league.home_golfer_id}")
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert response.json() == {"detail": "No handicap history found for golfer"}
+
+
+# --- Playing handicaps (#433) --------------------------------------------------
+
+
+def test_get_playing_handicaps(league, session: Session, client_unauthorized):
+    from tests.league_fixture import set_playing_handicap
+
+    set_playing_handicap(session, league.mens_tee_id, league.home_golfer_id, 4)
+    response = client_unauthorized.get(
+        "/handicaps/playing-handicaps",
+        params={
+            "tee_id": league.mens_tee_id,
+            "golfer_ids": [league.home_golfer_id, league.away_golfer_id],
+            "date_played": "2024-06-20T00:00:00Z",
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data["tee_id"] == league.mens_tee_id
+    home, away = data["golfers"]
+    assert home["playing_handicap"] == 4
+    assert [h["handicap_strokes"] for h in home["holes"]] == [1, 1, 1]
+    assert away["playing_handicap"] is None
+
+
+def test_get_playing_handicaps_not_found(league, client_unauthorized):
+    response = client_unauthorized.get(
+        "/handicaps/playing-handicaps",
+        params={"tee_id": 99999, "golfer_ids": [league.home_golfer_id]},
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Tee (id=99999) not found"
+
+
+def test_get_playing_handicaps_requires_tee_and_golfers(client_unauthorized):
+    response = client_unauthorized.get("/handicaps/playing-handicaps")
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
