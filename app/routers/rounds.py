@@ -22,7 +22,7 @@ from app.models.round import (
 )
 from app.models.user import User
 from app.services import rounds as rounds_service
-from app.utilities import scoring
+from app.services import scoring as scoring_service
 
 router = APIRouter(prefix="/rounds", tags=["Rounds"])
 
@@ -125,7 +125,7 @@ def delete_hole_result(
 
 @router.post("/validate/", response_model=RoundValidationResponse)
 def validate_round(*, round: RoundValidationRequest):
-    return scoring.validate_round(round)
+    return scoring_service.validate_round(round)
 
 
 @router.post("/submit/", response_model=RoundSubmissionResponse)
