@@ -6,10 +6,12 @@ from sqlmodel import Session, select
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.flight import Flight
 from app.models.hole import Hole
+from app.models.hole_result import HoleResult
 from app.models.match import Match, MatchCreate, MatchInput, MatchUpdate
 from app.models.match_round_link import MatchRoundLink
 from app.models.round import HoleResultInput, RoundInput
 from app.services import matches as matches_service
+from app.utilities.handicap_systems import get_handicap_system_for_year
 from tests.league_fixture import League
 
 
@@ -241,3 +243,33 @@ def test_post_rounds_missing_hole_saves_nothing(
     session.expire_all()
     assert round_links(session, open_match.id) == []
     assert session.get(Match, open_match.id).home_score is None
+
+
+@pytest.mark.parametrize("year", [2021, 2024])
+def test_post_rounds_scores_with_handicap_system_for_date_played(
+    league: League, open_match: Match, session: Session, year: int
+):
+    data = match_input(session, league, open_match)
+    data.date_played = datetime(year, 6, 20, tzinfo=timezone.utc)
+    for round_input in data.rounds:
+        round_input.golfer_playing_handicap = 2
+        for hole_input in round_input.holes:
+            hole_input.gross_score = 9
+
+    matches_service.post_rounds(session, data)
+
+    ahs = get_handicap_system_for_year(year)
+    round_ids = [link.round_id for link in round_links(session, open_match.id)]
+    hole_results = session.exec(
+        select(HoleResult).where(HoleResult.round_id.in_(round_ids))
+    ).all()
+    assert len(hole_results) > 0
+    for hole_result in hole_results:
+        assert hole_result.adjusted_gross_score == (
+            ahs.compute_hole_adjusted_gross_score(
+                par=hole_result.hole.par,
+                stroke_index=hole_result.hole.stroke_index,
+                score=9,
+                course_handicap=2,
+            )
+        )
