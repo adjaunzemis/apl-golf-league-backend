@@ -99,6 +99,18 @@ def get_match_ids(
     return list(session.exec(query.offset(offset).limit(limit)).all())
 
 
+def get_match_ids_for_year(session: Session, year: int) -> list[int]:
+    """Ids of the matches in the given year's flights."""
+    return list(
+        session.exec(
+            select(Match.id)
+            .join(Flight, onclause=Match.flight_id == Flight.id)
+            .where(Flight.year == year)
+            .order_by(Match.id)
+        ).all()
+    )
+
+
 def get_match(session: Session, match_id: int) -> Match | None:
     return session.get(Match, match_id)
 
