@@ -13,7 +13,7 @@ from app.database import matches as db_matches
 from app.database import rounds as db_rounds
 from app.database import teams as db_teams
 from app.exceptions import ConflictError, NotFoundError, ValidationError
-from app.models.golfer import Golfer
+from app.models.golfer import Golfer, GolferTeamData
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult, HoleResultValidationRequest
 from app.models.match import (
@@ -23,7 +23,12 @@ from app.models.match import (
     MatchDataWithCount,
     MatchHoleWinner,
     MatchInput,
+    MatchPreview,
+    MatchPreviewRound,
+    MatchScorecard,
     MatchUpdate,
+    ScorecardGolfer,
+    ScorecardTeam,
 )
 from app.models.round import (
     Round,
@@ -34,6 +39,7 @@ from app.models.round import (
     ScoringType,
 )
 from app.models.team import Team
+from app.models.team_golfer_link import TeamRole
 from app.models.tee import Tee
 from app.services import handicaps as handicaps_service
 from app.services import rounds as rounds_service
@@ -70,15 +76,7 @@ def with_results(match: MatchData) -> MatchData:
     """The match with its hole results (from the stored rounds) and its winner,
     the team with more points (#435). Ties are allowed."""
     scored = scoring_service.score_stored_match(match)
-    winner = None
-    winner_team_id = None
-    if match.home_score is not None and match.away_score is not None:
-        if match.home_score > match.away_score:
-            winner, winner_team_id = MatchHoleWinner.HOME, match.home_team_id
-        elif match.away_score > match.home_score:
-            winner, winner_team_id = MatchHoleWinner.AWAY, match.away_team_id
-        else:
-            winner = MatchHoleWinner.TIE
+    winner, winner_team_id = _winner(match, match.home_score, match.away_score)
     return match.model_copy(
         update={
             "hole_results": [] if scored is None else scored[0],
@@ -141,6 +139,19 @@ class _ScoredRound:
     scored: RoundValidationResponse
 
 
+def _winner(
+    match: Match | MatchData, home_score: float | None, away_score: float | None
+) -> tuple[MatchHoleWinner | None, int | None]:
+    """The team with more points (#435), or a tie; None until scored."""
+    if home_score is None or away_score is None:
+        return None, None
+    if home_score > away_score:
+        return MatchHoleWinner.HOME, match.home_team_id
+    if away_score > home_score:
+        return MatchHoleWinner.AWAY, match.away_team_id
+    return MatchHoleWinner.TIE, None
+
+
 def _get_match_for_input(session: Session, match_input: MatchInput) -> Match:
     """The match the input is for, after checking its week and flight."""
     match_db = db_matches.get_match(session, match_input.match_id)
@@ -162,7 +173,7 @@ def _get_match_for_input(session: Session, match_input: MatchInput) -> Match:
 
 
 def _score_rounds(
-    session: Session, match_db: Match, match_input: MatchInput
+    session: Session, match_db: Match, match_input: MatchInput, *, log: bool = True
 ) -> list[_ScoredRound]:
     """Looks up each round's records, computes its playing handicap and scores
     its holes. Writes nothing. Raises NotFoundError for a missing record and
@@ -189,7 +200,7 @@ def _score_rounds(
         if not tee_db:
             raise NotFoundError(f"Tee (id={round_input.tee_id}) not found")
         playing_handicap = _playing_handicap(
-            session, match_db, match_input, round_input, golfers_db, tee_db
+            session, match_db, match_input, round_input, golfers_db, tee_db, log=log
         )
 
         holes_db = []
@@ -387,6 +398,8 @@ def _playing_handicap(
     round_input: RoundInput,
     golfers_db: list[Golfer],
     tee_db: Tee,
+    *,
+    log: bool = True,
 ) -> int:
     """The playing handicap for a round (#433): computed from the golfer's
     handicap index and the tee. The submitted one is kept only if it can't be
@@ -399,14 +412,174 @@ def _playing_handicap(
         golfers_db[0], tee_db, holes, match_input.date_played
     )
     if computed is None:
+        if not log:
+            return submitted
         logger.warning(
             f"Match (id={match_db.id}): '{golfers_db[0].name}' has no handicap "
             f"index, keeping the submitted playing handicap {submitted}"
         )
         return submitted
-    if computed != submitted:
+    if computed != submitted and log:
         logger.warning(
             f"Match (id={match_db.id}): submitted playing handicap {submitted} for "
             f"'{golfers_db[0].name}' differs from computed {computed}; saving computed"
         )
     return computed
+
+
+def preview_match(
+    session: Session, match_id: int, match_input: MatchInput
+) -> MatchPreview:
+    """What posting these rounds would give, without saving anything (#434):
+    the computed playing handicaps, each hole's strokes, net, maximum and
+    validity, the hole results and, when every score is valid, the points and
+    winner. A gross score of 0 is a hole not yet entered.
+
+    Raises ValidationError if the path and body name different matches, and
+    as post_rounds for missing records or a team not in the match. Doesn't
+    check whether the flight is locked or rounds were already posted.
+    """
+    if match_input.match_id != match_id:
+        raise ValidationError(
+            f"Match input (match_id={match_input.match_id}) is not for match "
+            f"(id={match_id})"
+        )
+    match_db = _get_match_for_input(session, match_input)
+    scored_rounds = _score_rounds(session, match_db, match_input, log=False)
+
+    home_rounds = [
+        r.scored for r in scored_rounds if r.team_db.id == match_db.home_team_id
+    ]
+    away_rounds = [
+        r.scored for r in scored_rounds if r.team_db.id == match_db.away_team_id
+    ]
+    hole_counts = {len(r.holes) for r in home_rounds + away_rounds}
+    can_score = (
+        bool(home_rounds)
+        and bool(away_rounds)
+        and len(hole_counts) == 1
+        and 0 not in hole_counts
+    )
+    is_valid = can_score and all(r.scored.is_valid for r in scored_rounds)
+
+    hole_results = []
+    home_score = away_score = None
+    if can_score:
+        hole_results, home_score, away_score = scoring_service.compute_match_results(
+            home_team_rounds=home_rounds,
+            away_team_rounds=away_rounds,
+            date_played=match_input.date_played,
+        )
+        if not is_valid:
+            home_score = away_score = None
+
+    winner, winner_team_id = _winner(match_db, home_score, away_score)
+    return MatchPreview(
+        match_id=match_db.id,
+        rounds=[
+            MatchPreviewRound(
+                team_id=r.team_db.id,
+                golfer_ids=[g.id for g in r.golfers_db],
+                tee_id=r.tee_db.id,
+                playing_handicap=r.playing_handicap,
+                holes=r.scored.holes,
+                is_valid=r.scored.is_valid,
+            )
+            for r in scored_rounds
+        ],
+        hole_results=hole_results,
+        is_valid=is_valid,
+        home_score=home_score,
+        away_score=away_score,
+        winner=winner,
+        winner_team_id=winner_team_id,
+    )
+
+
+def get_match_scorecard(
+    session: Session, match_id: int, track_id: int, date_played: datetime
+) -> MatchScorecard:
+    """A blank scorecard for the match on a track (#434): each team's golfers
+    (players first, then substitutes) with their division's tee on the track,
+    playing handicap, and strokes and maximum strokes on each hole.
+
+    The tee is the division's primary tee if it is on the track, otherwise its
+    secondary tee; a golfer whose division has neither gets no tee or
+    handicap. Raises NotFoundError for a missing match or track, and
+    ValidationError for a track without holes.
+    """
+    match_db = db_matches.get_match(session, match_id)
+    if match_db is None:
+        raise NotFoundError("Match not found")
+    tracks = db_courses.get_tracks_by_id(session, [track_id])
+    if not tracks:
+        raise NotFoundError(f"Track (id={track_id}) not found")
+    track_tee_ids = {tee.id for tee in tracks[0].tees}
+    if not track_tee_ids:
+        raise ValidationError(f"Track (id={track_id}) has no tees")
+
+    tee_by_division: dict[int, int] = {}
+    for division in db_flights.get_divisions(session, match_db.flight_id):
+        for tee_id in (division.primary_tee_id, division.secondary_tee_id):
+            if tee_id in track_tee_ids:
+                tee_by_division[division.id] = tee_id
+                break
+
+    tees: dict[int, tuple[Tee, list[Hole]]] = {}
+
+    def scorecard_golfer(golfer: GolferTeamData) -> ScorecardGolfer:
+        tee_id = tee_by_division.get(golfer.division_id)
+        scorecard = ScorecardGolfer(
+            golfer_id=golfer.golfer_id,
+            golfer_name=golfer.golfer_name,
+            role=golfer.golfer_role,
+            division_id=golfer.division_id,
+            division_name=golfer.division_name,
+            tee_id=tee_id,
+        )
+        if tee_id is None:
+            return scorecard
+        if tee_id not in tees:
+            tees[tee_id] = (
+                db_courses.get_tee(session, tee_id),
+                sorted(
+                    db_courses.get_holes_by_tee_id(session, tee_id),
+                    key=lambda h: h.number,
+                ),
+            )
+        tee_db, holes = tees[tee_id]
+        info = handicaps_service.golfer_playing_info(
+            db_golfers.get_by_id(session, golfer.golfer_id),
+            tee_db,
+            holes,
+            date_played,
+        )
+        return scorecard.model_copy(
+            update={
+                "handicap_index": info.handicap_index,
+                "playing_handicap": info.playing_handicap,
+                "holes": info.holes,
+            }
+        )
+
+    def scorecard_team(team_id: int) -> ScorecardTeam:
+        team_db = db_teams.get_by_id(session, team_id)
+        golfers = sorted(
+            db_teams.get_golfers(session, team_id),
+            key=lambda g: (g.golfer_role == TeamRole.SUBSTITUTE, g.golfer_name),
+        )
+        return ScorecardTeam(
+            team_id=team_db.id,
+            team_name=team_db.name,
+            golfers=[scorecard_golfer(g) for g in golfers],
+        )
+
+    return MatchScorecard(
+        match_id=match_db.id,
+        flight_id=match_db.flight_id,
+        week=match_db.week,
+        track_id=track_id,
+        date_played=date_played,
+        home_team=scorecard_team(match_db.home_team_id),
+        away_team=scorecard_team(match_db.away_team_id),
+    )

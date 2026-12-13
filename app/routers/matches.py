@@ -1,3 +1,4 @@
+from datetime import datetime
 from http import HTTPStatus
 
 from fastapi import APIRouter, Depends, Query
@@ -10,7 +11,9 @@ from app.models.match import (
     MatchData,
     MatchDataWithCount,
     MatchInput,
+    MatchPreview,
     MatchRead,
+    MatchScorecard,
     MatchUpdate,
     MatchValidationRequest,
     MatchValidationResponse,
@@ -18,6 +21,7 @@ from app.models.match import (
 from app.models.user import User
 from app.services import matches as matches_service
 from app.services import scoring as scoring_service
+from app.utilities.dates import utc_now
 
 router = APIRouter(prefix="/matches", tags=["Matches"])
 
@@ -107,7 +111,30 @@ def post_match_rounds(
     )
 
 
-# TODO: Add route to get hole-by-hole team handicaps
+@router.get("/{match_id}/scorecard", response_model=MatchScorecard)
+def read_match_scorecard(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    match_id: int,
+    track_id: int,
+    date_played: datetime | None = None,
+):
+    """A blank scorecard for the match: golfers, default tees, playing
+    handicaps and strokes per hole. date_played defaults to now."""
+    return matches_service.get_match_scorecard(
+        session, match_id, track_id, date_played or utc_now()
+    )
+
+
+@router.post("/{match_id}/preview", response_model=MatchPreview)
+def preview_match(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    match_id: int,
+    match_input: MatchInput,
+):
+    """What posting these rounds would give, without saving them."""
+    return matches_service.preview_match(session, match_id, match_input)
 
 
 @router.post("/validate/", response_model=MatchValidationResponse)
