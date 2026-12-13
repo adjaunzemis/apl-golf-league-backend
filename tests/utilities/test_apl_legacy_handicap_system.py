@@ -162,3 +162,32 @@ def test_compoute_handicap_index(records, handicap_index):
 def test_maximum_handicap_index():
     alhs = APLLegacyHandicapSystem()
     assert alhs.maximum_handicap_index == 30.0
+
+
+@pytest.mark.parametrize(
+    "par, rating, slope, handicap_index, playing_handicap",
+    [
+        # 8.4 x 125/113 - 0.5 = 8.79
+        (36, 35.5, 125, 8.4, 9),
+        # Exactly .5 rounds up (D2): 113/113 x 8.5 + 0 = 8.5
+        (36, 36.0, 113, 8.5, 9),
+        (36, 36.0, 113, 9.5, 10),
+        # Negative .5 rounds toward +infinity, as Math.round does
+        (36, 36.0, 113, -2.5, -2),
+        (36, 36.0, 113, -2.6, -3),
+        # Rating below par lowers the handicap: 0 + (34.5 - 36) = -1.5
+        (36, 34.5, 113, 0.0, -1),
+        (36, 36.0, 113, 0.0, 0),
+        (36, 36.0, 113, 30.0, 30),
+        # No established index
+        (36, 36.0, 113, None, None),
+    ],
+)
+def test_compute_playing_handicap(par, rating, slope, handicap_index, playing_handicap):
+    alhs = APLLegacyHandicapSystem()
+    assert (
+        alhs.compute_playing_handicap(
+            par=par, rating=rating, slope=slope, handicap_index=handicap_index
+        )
+        == playing_handicap
+    )
