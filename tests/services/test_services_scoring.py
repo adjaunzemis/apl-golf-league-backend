@@ -222,3 +222,49 @@ def test_validate_round_uses_handicap_system_for_year_played(
     assert round_response.holes[0].adjusted_gross_score == adjusted_gross_score
     assert round_response.holes[0].max_gross_score == 9
     assert round_response.is_valid
+
+
+def test_validate_match_total_net_uses_team_handicap_difference():
+    """Decision D1 in #431: the 2 total-net points compare team gross minus the
+    strokes from the team handicap difference (the strokes used for each hole),
+    not the sum of each golfer's individual net score."""
+    date_played = datetime(2024, 6, 20, tzinfo=timezone.utc)
+
+    def round_request(course_handicap: int, gross_scores: list[int]) -> dict:
+        return {
+            "date_played": date_played,
+            "course_handicap": course_handicap,
+            "holes": [
+                {"number": n, "par": 4, "stroke_index": n, "gross_score": score}
+                for n, score in enumerate(gross_scores, start=1)
+            ],
+        }
+
+    match_request = MatchValidationRequest(
+        home_team_rounds=[
+            round_request(5, [5] * 9),
+            round_request(5, [5] * 5 + [4] * 4),
+        ],
+        away_team_rounds=[round_request(0, [4] * 9), round_request(0, [4] * 9)],
+    )
+
+    match_response = scoring_service.validate_match(match_request)
+
+    # Team difference 10 gives the home team 2 strokes on stroke indexes 1-2 and
+    # 1 on the rest: 11 in all, so home nets 86 - 11 = 75 against away's 72.
+    # Summing individual nets would give the home team 18 strokes (68) instead.
+    assert [r.home_team_handicap_strokes for r in match_response.hole_results] == [
+        2,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+    ]
+    assert sum(r.home_team_net_score for r in match_response.hole_results) == 75
+    # Holes: 6 ties and 3 away wins (3 - 6); total net: away (+2)
+    assert match_response.home_team_score == 3.0
+    assert match_response.away_team_score == 8.0

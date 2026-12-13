@@ -152,17 +152,12 @@ def validate_match(match: MatchValidationRequest) -> MatchValidationResponse:
                 )
             )
 
-        # Compute match score
+        # Compute match score. Total net uses the team handicap strokes for
+        # each hole, not each golfer's own strokes (#431, D1)
         (home_score, away_score) = compute_match_score(
             hole_winners=[r.winner for r in match_hole_results],
-            home_net_scores=[
-                sum([h.net_score for h in r.holes])
-                for r in match_response.home_team_rounds
-            ],
-            away_net_scores=[
-                sum([h.net_score for h in r.holes])
-                for r in match_response.away_team_rounds
-            ],
+            home_net_scores=[r.home_team_net_score for r in match_hole_results],
+            away_net_scores=[r.away_team_net_score for r in match_hole_results],
             date_played=date_played,
         )
         match_response.home_team_score = home_score
@@ -179,16 +174,20 @@ def compute_match_score(
     away_net_scores: list[int],
     date_played: datetime,
 ):
-    """Computes match score based on hole-by-hole winners and player net scores.
+    """Computes match score based on hole-by-hole winners and team net scores.
+
+    The team with the lower total net (the sum of the net scores given) wins
+    the total-net points.
 
     Parameters
     ----------
     hole_winners: list[MatchHoleWinner]
         winning team for each hole of the match
     home_net_scores: list[int]
-        total net score for each round for the home team
+        home team net scores to total: the team net score on each hole
+        (team gross minus the team handicap strokes)
     away_net_scores: list[int]
-        total net score for each round for the away team
+        away team net scores to total, as for the home team
     date_played: datetime
         date that the match was played
 
