@@ -34,7 +34,18 @@ class QualifyingScoreBase(APLGLBaseModel):
     course_name: str | None = None
     track_name: str | None = None
     tee_name: str | None = None
-    tee_gender: TeeGender | None = None
+    tee_gender: TeeGender | None = Field(
+        default=None,
+        sa_column=Column(
+            SAEnum(
+                TeeGender,
+                name="tee_gender_enum",
+                native_enum=True,
+                create_constraint=True,
+            ),
+            nullable=True,
+        ),
+    )
     tee_par: int | None = None
     tee_rating: float | None = None
     tee_slope: float | None = None

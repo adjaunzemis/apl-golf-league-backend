@@ -72,7 +72,17 @@ class LeagueDuesRead(LeagueDuesBase):
 class LeagueDuesPaymentBase(APLGLBaseModel):
     golfer_id: int = Field(default=None, foreign_key="golfer.id")
     year: int
-    type: LeagueDuesType
+    type: LeagueDuesType = Field(
+        sa_column=Column(
+            SAEnum(
+                LeagueDuesType,
+                name="league_dues_type_enum",
+                native_enum=True,
+                create_constraint=True,
+            ),
+            nullable=False,
+        )
+    )
     amount_due: float
     amount_paid: float | None = 0
     is_paid: bool | None = False

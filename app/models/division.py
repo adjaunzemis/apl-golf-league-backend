@@ -1,5 +1,7 @@
 from typing import TYPE_CHECKING, Optional
 
+from sqlalchemy import Column
+from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, Relationship
 
 from app.models.base import APLGLBaseModel
@@ -14,7 +16,17 @@ if TYPE_CHECKING:  # only for type checkers; avoids import cycles at runtime
 
 class DivisionBase(APLGLBaseModel):
     name: str
-    gender: TeeGender
+    gender: TeeGender = Field(
+        sa_column=Column(
+            SAEnum(
+                TeeGender,
+                name="tee_gender_enum",
+                native_enum=True,
+                create_constraint=True,
+            ),
+            nullable=False,
+        )
+    )
     primary_tee_id: int | None = Field(default=None, foreign_key="tee.id")
     secondary_tee_id: int | None = Field(default=None, foreign_key="tee.id")
 
