@@ -24,6 +24,7 @@ uv sync --dev
 - `app/database/`: the repository layer, the **only** code that queries or writes the database
 - `app/models/`: SQLModel tables and API schemas
 - `migrations/`: Alembic migrations
+- `docs/`: reference documentation, including the league's [scoring and handicapping rules](docs/scoring-and-handicapping.md)
 
 See [`AGENTS.md`](AGENTS.md) for architecture rules, conventions and the development workflow.
 
