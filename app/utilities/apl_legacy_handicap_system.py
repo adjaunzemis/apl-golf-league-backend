@@ -44,6 +44,40 @@ class APLLegacyHandicapSystem(WorldHandicapSystem):
         else:
             return 10
 
+    def compute_playing_handicap(
+        self, par: int, rating: float, slope: int, handicap_index: float | None
+    ) -> int | None:
+        """
+        Computes a golfer's playing handicap on a 9-hole tee.
+
+        The course handicap (index x slope/113 + rating - par) rounded half up,
+        as JavaScript's Math.round does, so 8.5 gives 9 and -2.5 gives -2
+        (#431, D2). Python's round() (half to even) would change stored values.
+
+        Parameters
+        ----------
+        par : int
+            tee par
+        rating : float
+            tee course rating
+        slope : int
+            tee slope rating
+        handicap_index : float | None
+            golfer's 9-hole handicap index, or None if not established
+
+        Returns
+        -------
+        playing_handicap : int | None
+            playing handicap, or None without a handicap index
+
+        """
+        if handicap_index is None:
+            return None
+        course_handicap = self.compute_course_handicap(
+            par=par, rating=rating, slope=slope, handicap_index=handicap_index
+        )
+        return math.floor(course_handicap + 0.5)
+
     def compute_hole_maximum_strokes(self, par: int, handicap_strokes: int) -> int:
         """
         Computes maximum strokes allowed per league rules: double par + handicap strokes
