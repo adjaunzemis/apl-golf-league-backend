@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.exceptions import HTTPException
 from sqlmodel import Session
 
-from app.database import matches as db_matches
 from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.match import (
     MatchCreate,
@@ -31,15 +30,8 @@ def read_matches(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=100, le=100),
 ):
-    # Process query parameters to limit results
-    match_ids = db_matches.get_match_ids(
+    return matches_service.get_matches(
         session, team_id=team_id, offset=offset, limit=limit
-    )
-
-    # Return count of relevant matches from database and match data list
-    return MatchDataWithCount(
-        num_matches=len(match_ids),
-        matches=db_matches.get_matches_by_ids(session=session, match_ids=match_ids),
     )
 
 

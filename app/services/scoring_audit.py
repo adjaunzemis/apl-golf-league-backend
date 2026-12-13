@@ -11,13 +11,6 @@ from sqlmodel import Session
 
 from app.database import matches as db_matches
 from app.database import rounds as db_rounds
-from app.models.hole_result import HoleResultValidationRequest
-from app.models.match import MatchData
-from app.models.round import (
-    RoundResults,
-    RoundValidationRequest,
-    RoundValidationResponse,
-)
 from app.models.scoring_audit import (
     HoleResultMismatch,
     MatchPointsMismatch,
@@ -98,7 +91,8 @@ def _audit_hole_results(session: Session, year: int, report: ScoringAuditReport)
 def _audit_match_points(session: Session, year: int, report: ScoringAuditReport):
     match_ids = db_matches.get_match_ids_for_year(session, year)
     for match in db_matches.get_matches_by_ids(session, match_ids):
-        expected = _expected_match_points(match)
+        scored = scoring_service.score_stored_match(match)
+        expected = None if scored is None else (scored[1], scored[2])
         if expected is None:
             report.matches_skipped += 1
             continue
@@ -119,43 +113,3 @@ def _audit_match_points(session: Session, year: int, report: ScoringAuditReport)
                 expected_away_score=expected_away_score,
             )
         )
-
-
-def _expected_match_points(match: MatchData) -> tuple[float, float] | None:
-    """Points from the match's stored rounds, or None if they can't be scored."""
-    rounds = match.rounds or []
-    home_rounds = [r for r in rounds if r.team_id == match.home_team_id]
-    away_rounds = [r for r in rounds if r.team_id == match.away_team_id]
-    if not home_rounds or not away_rounds:
-        return None
-    if any(r.golfer_playing_handicap is None for r in home_rounds + away_rounds):
-        return None
-    if len({len(r.holes) for r in home_rounds + away_rounds}) != 1:
-        return None
-    if len(home_rounds[0].holes) == 0:
-        return None
-
-    _, home_score, away_score = scoring_service.compute_match_results(
-        home_team_rounds=[_scored_round(r) for r in home_rounds],
-        away_team_rounds=[_scored_round(r) for r in away_rounds],
-        date_played=home_rounds[0].date_played,
-    )
-    return home_score, away_score
-
-
-def _scored_round(round_results: RoundResults) -> RoundValidationResponse:
-    return scoring_service.validate_round(
-        RoundValidationRequest(
-            date_played=round_results.date_played,
-            course_handicap=round_results.golfer_playing_handicap,
-            holes=[
-                HoleResultValidationRequest(
-                    number=hole.number,
-                    par=hole.par,
-                    stroke_index=hole.stroke_index,
-                    gross_score=hole.gross_score,
-                )
-                for hole in sorted(round_results.holes, key=lambda h: h.number)
-            ],
-        )
-    )

@@ -2,14 +2,22 @@
 
 from datetime import datetime
 
-from app.models.hole_result import HoleResultValidationResponse
+from app.models.hole_result import (
+    HoleResultValidationRequest,
+    HoleResultValidationResponse,
+)
 from app.models.match import (
+    MatchData,
     MatchHoleResult,
     MatchHoleWinner,
     MatchValidationRequest,
     MatchValidationResponse,
 )
-from app.models.round import RoundValidationRequest, RoundValidationResponse
+from app.models.round import (
+    RoundResults,
+    RoundValidationRequest,
+    RoundValidationResponse,
+)
 from app.utilities.handicap_systems import get_handicap_system_for_year
 
 
@@ -249,3 +257,46 @@ def compute_match_score(
         away_score += ahs.match_points_for_tying_total_net_score
 
     return (home_score, away_score)
+
+
+def score_stored_match(
+    match: MatchData,
+) -> tuple[list[MatchHoleResult], float, float] | None:
+    """Hole results and points from a match's stored rounds (gross scores and
+    playing handicaps), or None if they can't be scored as a match: a team
+    without rounds, a round without a playing handicap, or rounds with
+    different numbers of holes."""
+    rounds = match.rounds or []
+    home_rounds = [r for r in rounds if r.team_id == match.home_team_id]
+    away_rounds = [r for r in rounds if r.team_id == match.away_team_id]
+    if not home_rounds or not away_rounds:
+        return None
+    if any(r.golfer_playing_handicap is None for r in home_rounds + away_rounds):
+        return None
+    hole_counts = {len(r.holes) for r in home_rounds + away_rounds}
+    if len(hole_counts) != 1 or 0 in hole_counts:
+        return None
+
+    return compute_match_results(
+        home_team_rounds=[_score_stored_round(r) for r in home_rounds],
+        away_team_rounds=[_score_stored_round(r) for r in away_rounds],
+        date_played=home_rounds[0].date_played,
+    )
+
+
+def _score_stored_round(round_results: RoundResults) -> RoundValidationResponse:
+    return validate_round(
+        RoundValidationRequest(
+            date_played=round_results.date_played,
+            course_handicap=round_results.golfer_playing_handicap,
+            holes=[
+                HoleResultValidationRequest(
+                    number=hole.number,
+                    par=hole.par,
+                    stroke_index=hole.stroke_index,
+                    gross_score=hole.gross_score,
+                )
+                for hole in sorted(round_results.holes, key=lambda h: h.number)
+            ],
+        )
+    )
