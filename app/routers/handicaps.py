@@ -22,6 +22,9 @@ from app.models.handicap import (
     TeePlayingHandicaps,
 )
 from app.models.qualifying_score import (
+    OfficialHandicapIndexInput,
+    QualifyingRoundInput,
+    QualifyingRoundPreview,
     QualifyingScoreCreate,
     QualifyingScoreRead,
 )
@@ -136,10 +139,67 @@ def create_qualifying_score(
     qualifying_score: QualifyingScoreCreate,
     use_legacy_handicapping: bool = False,
 ):
-    # TODO: Validate current user credentials
+    _require_admin(current_user)
     return handicaps_service.create_qualifying_score(
         session, qualifying_score, use_legacy_handicapping=use_legacy_handicapping
     )
+
+
+def _require_admin(user: User) -> None:
+    """Only admins enter and delete qualifying scores (#437)."""
+    if not user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User not authorized to change qualifying scores",
+        )
+
+
+@router.post(
+    "/qualifying-score/preview",
+    response_model=QualifyingRoundPreview,
+)
+def preview_qualifying_round(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    current_user: User = Depends(get_current_active_user),
+    qualifying_round: QualifyingRoundInput,
+):
+    """Scores a qualifying round as posting it would, without saving it."""
+    _require_admin(current_user)
+    return handicaps_service.preview_qualifying_round(session, qualifying_round)
+
+
+@router.post(
+    "/qualifying-score/round",
+    status_code=status.HTTP_201_CREATED,
+    response_model=QualifyingScoreRead,
+)
+def create_qualifying_round(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    current_user: User = Depends(get_current_active_user),
+    qualifying_round: QualifyingRoundInput,
+):
+    """Saves a qualifying round with the adjusted score and differential
+    computed on the server."""
+    _require_admin(current_user)
+    return handicaps_service.create_qualifying_round(session, qualifying_round)
+
+
+@router.post(
+    "/qualifying-score/official-index",
+    status_code=status.HTTP_201_CREATED,
+    response_model=list[QualifyingScoreRead],
+)
+def create_official_index_scores(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    current_user: User = Depends(get_current_active_user),
+    official_index: OfficialHandicapIndexInput,
+):
+    """Saves an official handicap index as two qualifying scores."""
+    _require_admin(current_user)
+    return handicaps_service.create_official_index_scores(session, official_index)
 
 
 @router.get(
@@ -160,7 +220,7 @@ def delete_qualifying_score(
     current_user: User = Depends(get_current_active_user),
     qualifying_score_id: int,
 ) -> None:
-    # TODO: Validate current user credentials
+    _require_admin(current_user)
     handicaps_service.delete_qualifying_score(session, qualifying_score_id)
 
 
