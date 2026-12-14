@@ -382,3 +382,10 @@ def test_post_rounds_scores_with_handicap_system_for_date_played(
                 course_handicap=2,
             )
         )
+
+
+def test_post_rounds_needs_playing_handicap(league: League, session: Session):
+    data = rounds_input(session, league)
+    data.rounds[0].golfer_playing_handicap = None
+    with pytest.raises(ValidationError, match="needs a playing handicap"):
+        tournaments_service.post_rounds(session, data)
