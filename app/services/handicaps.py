@@ -485,10 +485,24 @@ def golfer_playing_info(
     """The golfer's index and playing handicap on the tee, with handicap
     strokes and maximum strokes on each hole (in the order given). Without an
     index, the golfer gets no strokes."""
-    handicap_system = get_handicap_system_for_year(date_played.year)
     playing_handicap = playing_handicap_on_tee(
         golfer, tee, holes, date_played, allowance=allowance
     )
+    return GolferPlayingHandicap(
+        golfer_id=golfer.id,
+        golfer_name=golfer.name,
+        handicap_index=handicap_index_for_round(golfer, date_played),
+        playing_handicap=playing_handicap,
+        holes=hole_playing_info(holes, playing_handicap, date_played),
+    )
+
+
+def hole_playing_info(
+    holes: list[Hole], playing_handicap: int | None, date_played: datetime
+) -> list[HolePlayingInfo]:
+    """Each hole's handicap strokes and maximum strokes for a playing
+    handicap (no strokes for None), in the order given."""
+    handicap_system = get_handicap_system_for_year(date_played.year)
     hole_info = []
     for hole in holes:
         strokes = (
@@ -510,13 +524,7 @@ def golfer_playing_info(
                 ),
             )
         )
-    return GolferPlayingHandicap(
-        golfer_id=golfer.id,
-        golfer_name=golfer.name,
-        handicap_index=handicap_index_for_round(golfer, date_played),
-        playing_handicap=playing_handicap,
-        holes=hole_info,
-    )
+    return hole_info
 
 
 def get_playing_handicaps(
