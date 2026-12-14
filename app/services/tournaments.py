@@ -142,7 +142,8 @@ def post_rounds(
     again changes nothing; one that puts a golfer in a second round on the tee
     raises ConflictError. All rounds are committed together, so an error leaves
     nothing behind. Playing handicaps are computed on the server (#431, D4):
-    a submitted one that differs is logged and ignored. Raises NotFoundError
+    a submitted one that differs is logged and ignored, but a round's
+    playing_handicap_override (set by hand by the tournament scorer) is used. Raises NotFoundError
     for a missing record, ValidationError for a round without golfers, listing
     one twice or with more than 4, or with a hole score outside 1 to the
     maximum strokes (D5), and ConflictError if the tournament is locked.
@@ -197,7 +198,14 @@ def post_rounds(
             tournament_input.date_played,
         )
         submitted = round_input.golfer_playing_handicap
-        if submitted is not None and submitted != playing_handicap:
+        if round_input.playing_handicap_override is not None:
+            logger.info(
+                f"Tournament (id={tournament_db.id}): playing handicap for "
+                f"{_names(golfers_db)} set to {round_input.playing_handicap_override} "
+                f"(computed {playing_handicap})"
+            )
+            playing_handicap = round_input.playing_handicap_override
+        elif submitted is not None and submitted != playing_handicap:
             logger.warning(
                 f"Tournament (id={tournament_db.id}): submitted playing handicap "
                 f"{submitted} for {_names(golfers_db)} differs from computed "

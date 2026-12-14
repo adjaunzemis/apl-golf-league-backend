@@ -501,3 +501,12 @@ def test_tournament_playing_handicap(
         )
         == expected
     )
+
+
+def test_post_rounds_uses_playing_handicap_override(league: League, session: Session):
+    set_playing_handicap(session, league.mens_tee_id, league.tournament_golfer_id, 6)
+    data = rounds_input(session, league, playing_handicap_override=3)
+
+    (summary,) = tournaments_service.post_rounds(session, data)
+
+    assert posted_playing_handicaps(session, summary.round_id) == {3}

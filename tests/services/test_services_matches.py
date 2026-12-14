@@ -516,3 +516,12 @@ def test_get_matches(league: League, open_match: Match, session: Session):
     by_id = {m.match_id: m for m in data.matches}
     assert len(by_id[league.match_id].hole_results) == 3
     assert by_id[open_match.id].hole_results == []
+
+
+def test_post_rounds_rejects_playing_handicap_override(
+    league: League, open_match: Match, session: Session
+):
+    data = match_input(session, league, open_match)
+    data.rounds[0].playing_handicap_override = 3
+    with pytest.raises(ValidationError, match="can't be overridden for flight"):
+        matches_service.post_rounds(session, data)
