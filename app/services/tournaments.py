@@ -18,6 +18,7 @@ from app.exceptions import (
     ValidationError,
 )
 from app.models.composite import TournamentData
+from app.models.division import TournamentDivision
 from app.models.golfer import Golfer, GolferTeamData, TeamGolferStatistics
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult, HoleResultValidationRequest
@@ -53,7 +54,6 @@ from app.services import divisions as divisions_service
 from app.services import handicaps as handicaps_service
 from app.services import rounds as rounds_service
 from app.services import scoring as scoring_service
-from app.services.handicaps import get_handicap_index_data
 from app.utilities import tournament_scoring
 from app.utilities.golfer_statistics import add_round
 from app.utilities.handicap_systems import get_handicap_system_for_year
@@ -685,102 +685,103 @@ def compile_tournament_handicaps(
         session=session, tournament_id=tournament_id
     )
     logger.info(f"Tournament divisions: {[div.name for div in divisions]}")
-    divisions_by_name = {div.name: div for div in divisions}
+    divisions_by_id = {div.id: div for div in divisions}
 
     teams = db_tournaments.get_teams(session=session, tournament_id=tournament_id)
     if teams is None:
         err_msg = f"Cannot find teams for tournament {tournament.name}"
         logger.error(err_msg)
         raise ValueError(err_msg)
-    teams_by_id = {team.team_id: team for team in teams}
     logger.info(f"Processing handicaps for {len(teams)} teams")
 
     if tournament.date is None:
         err_msg = "Cannot compute handicaps for tournament without date"
         logger.error(err_msg)
         raise ValueError(err_msg)
-    hcp_min_date = datetime(tournament.date.year - 2, 1, 1, tzinfo=timezone.utc)
-    hcp_max_date = tournament.date
-    logger.info(
-        f"Computing handicap indexes using rounds from {hcp_min_date} to {hcp_max_date}"
-    )
 
-    team_golfer_handicaps: dict[int, list[TournamentGolferHandicapData]] = {}
+    tees: dict[int, tuple[Tee, list[Hole]]] = {}
+
+    def tee_and_holes(tee_id: int) -> tuple[Tee, list[Hole]]:
+        if tee_id not in tees:
+            tees[tee_id] = (
+                db_courses.get_tee(session, tee_id),
+                db_courses.get_holes_by_tee_id(session, tee_id),
+            )
+        return tees[tee_id]
+
+    def handicap_on(golfers: list[Golfer], tee_id: int) -> int:
+        tee, holes = tee_and_holes(tee_id)
+        return tournament_playing_handicap(
+            tournament, golfers, tee, holes, tournament.date
+        )
+
+    all_golfer_handicaps: list[TournamentGolferHandicapData] = []
+    team_handicaps: list[TournamentTeamHandicapData] = []
     for team in teams:
         logger.info(f"Team '{team.name}', {len(team.golfers)} golfers")
-        team_golfer_handicaps[team.team_id] = []
-
+        division_ids = {
+            g.golfer_id: g.division_id
+            for g in db_teams.get_golfers(session, team.team_id)
+        }
+        team_golfers: list[tuple[Golfer, TournamentDivision]] = []
         for golfer in team.golfers:
-            golfer_division = divisions_by_name[golfer.division]
-
-            golfer_hcp_data = get_handicap_index_data(
-                session=session,
-                golfer_id=golfer.golfer_id,
-                min_date=hcp_min_date,
-                max_date=hcp_max_date,
-            )
-            golfer_hcp_index = golfer_hcp_data.active_handicap_index
-            if golfer_hcp_index is None:
-                ch_front = 0
-                ch_back = 0
-            else:
-                ch_front = ahs.compute_course_handicap(
-                    par=golfer_division.primary_tee_par,
-                    rating=golfer_division.primary_tee_rating,
-                    slope=golfer_division.primary_tee_slope,
-                    handicap_index=golfer_hcp_index,
+            golfer_division = divisions_by_id.get(division_ids.get(golfer.golfer_id))
+            if golfer_division is None:
+                logger.warning(
+                    f"{team.name}: {golfer.name} is in division '{golfer.division}', "
+                    "not one of the tournament's"
                 )
-                ch_back = ahs.compute_course_handicap(
-                    par=golfer_division.secondary_tee_par,
-                    rating=golfer_division.secondary_tee_rating,
-                    slope=golfer_division.secondary_tee_slope,
-                    handicap_index=golfer_hcp_index,
-                )
-            ch_tournament = round(handicap_allowance * (ch_front + ch_back))
+                continue
+            golfer_db = db_golfers.get_by_id(session, golfer.golfer_id)
+            team_golfers.append((golfer_db, golfer_division))
 
+            # D4: per-tee playing handicaps with the allowance, as on the rounds
+            ph_front = handicap_on([golfer_db], golfer_division.primary_tee_id)
+            ph_back = handicap_on([golfer_db], golfer_division.secondary_tee_id)
             data = TournamentGolferHandicapData(
                 team=team.name,
                 golfer=golfer.name,
-                handicap_index=golfer_hcp_index,
-                division=golfer.division,
+                handicap_index=handicaps_service.handicap_index_for_round(
+                    golfer_db, tournament.date
+                ),
+                division=golfer_division.name,
                 front_tee=golfer_division.primary_tee_name,
                 front_par=golfer_division.primary_tee_par,
                 front_rating=golfer_division.primary_tee_rating,
                 front_slope=golfer_division.primary_tee_slope,
-                front_course_handicap=round(ch_front, 2),
+                front_course_handicap=ph_front,
                 back_tee=golfer_division.secondary_tee_name,
                 back_par=golfer_division.secondary_tee_par,
                 back_rating=golfer_division.secondary_tee_rating,
                 back_slope=golfer_division.secondary_tee_slope,
-                back_course_handicap=round(ch_back, 2),
-                tournament_course_handicap=ch_tournament,
+                back_course_handicap=ph_back,
+                tournament_course_handicap=ph_front + ph_back,
             )
             logger.info(
                 f"{data.team}: {data.golfer} ({data.handicap_index}). Division: {data.division}, "
-                f"Front: {data.front_tee} ({data.front_rating}/{data.front_slope}) -> {ch_front:0.2f}, "
-                f"Back: {data.back_tee} ({data.back_rating}/{data.back_slope}) -> {ch_back:0.2f} | "
-                f"Course Handicap = {ch_tournament}"
+                f"Front: {data.front_tee} ({data.front_rating}/{data.front_slope}) -> {ph_front}, "
+                f"Back: {data.back_tee} ({data.back_rating}/{data.back_slope}) -> {ph_back} | "
+                f"Course Handicap = {data.tournament_course_handicap}"
             )
-            team_golfer_handicaps[team.team_id].append(data)
+            all_golfer_handicaps.append(data)
 
-    all_golfer_handicaps: list[TournamentGolferHandicapData] = []
-    for golfer_handicaps in team_golfer_handicaps.values():
-        all_golfer_handicaps.extend(golfer_handicaps)
-
-    team_handicaps: list[TournamentTeamHandicapData] = []
-    if tournament.scramble:
-        logger.info("Computing team handicaps for scramble")
-        for team_id, golfer_handicaps in team_golfer_handicaps.items():
-            team = teams_by_id[team_id]
+        if tournament.scramble and team_golfers:
+            # The team's scramble rounds, on the first golfer's tees, as on the
+            # scorecard
+            golfers_db = [g for g, _ in team_golfers]
+            division = team_golfers[0][1]
+            if not 2 <= len(golfers_db) <= MAX_ROUND_GOLFERS:
+                logger.warning(
+                    f"{team.name}: no scramble handicap for {len(golfers_db)} golfers"
+                )
+                continue
+            front = handicap_on(golfers_db, division.primary_tee_id)
+            back = handicap_on(golfers_db, division.secondary_tee_id)
             team_hcp = TournamentTeamHandicapData(
-                team=team.name,
-                tournament_team_handicap=compute_team_handicap_scramble(
-                    [golfer.tournament_course_handicap for golfer in golfer_handicaps]
-                ),
+                team=team.name, tournament_team_handicap=front + back
             )
-
             logger.info(
-                f"{team.name}: {[golfer.tournament_course_handicap for golfer in golfer_handicaps]} -> "
+                f"{team.name}: front {front}, back {back} -> "
                 f"{team_hcp.tournament_team_handicap}"
             )
             team_handicaps.append(team_hcp)
