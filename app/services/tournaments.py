@@ -1,6 +1,7 @@
 """Tournament rules: saving tournaments, posting rounds, and handicaps."""
 
 import math
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from loguru import logger
@@ -22,11 +23,14 @@ from app.models.hole import Hole
 from app.models.hole_result import HoleResult, HoleResultValidationRequest
 from app.models.round import (
     Round,
+    RoundInput,
     RoundSummary,
     RoundType,
     RoundValidationRequest,
+    RoundValidationResponse,
     ScoringType,
 )
+from app.models.team import Team
 from app.models.tee import Tee
 from app.models.tournament import (
     Tournament,
@@ -132,6 +136,132 @@ def _save_tournament(session: Session, tournament_data: TournamentCreate) -> Tou
     return tournament_db
 
 
+@dataclass(frozen=True)
+class _ScoredRound:
+    """A submitted tournament round, its records and how it scores, before
+    anything is written."""
+
+    round_input: RoundInput
+    golfers_db: list[Golfer]
+    team_db: Team
+    tee_db: Tee
+    holes_db: list[Hole]  # in the order submitted
+    playing_handicap: int
+    scored: RoundValidationResponse
+
+
+def _round_records(
+    session: Session, round_input: RoundInput
+) -> tuple[list[Golfer], Team, Tee]:
+    """The round's golfers, team and tee, after checking its golfer list."""
+    if not round_input.golfer_ids:
+        raise ValidationError(
+            f"Round for team (id={round_input.team_id}) has no golfers"
+        )
+    if len(round_input.golfer_ids) > MAX_ROUND_GOLFERS:
+        raise ValidationError(
+            f"Round for team (id={round_input.team_id}) has "
+            f"{len(round_input.golfer_ids)} golfers; at most {MAX_ROUND_GOLFERS}"
+        )
+    if len(set(round_input.golfer_ids)) != len(round_input.golfer_ids):
+        raise ValidationError(
+            f"Round for team (id={round_input.team_id}) lists a golfer more than once"
+        )
+    golfers_db = []
+    for golfer_id in round_input.golfer_ids:
+        golfer_db = db_golfers.get_by_id(session, golfer_id)
+        if not golfer_db:
+            raise NotFoundError(f"Golfer (id={golfer_id}) not found")
+        golfers_db.append(golfer_db)
+    team_db = db_teams.get_by_id(session, round_input.team_id)
+    if not team_db:
+        raise NotFoundError(f"Team (id={round_input.team_id}) not found")
+    tee_db = db_courses.get_tee(session, round_input.tee_id)
+    if not tee_db:
+        raise NotFoundError(f"Tee (id={round_input.tee_id}) not found")
+    return golfers_db, team_db, tee_db
+
+
+def _score_round(
+    session: Session,
+    tournament_db: Tournament,
+    round_input: RoundInput,
+    records: tuple[list[Golfer], Team, Tee],
+    date_played: datetime,
+    *,
+    log: bool = True,
+) -> _ScoredRound:
+    """Computes the round's playing handicap (or takes its override) and
+    scores its holes. Writes nothing; invalid scores are reported in
+    `scored`, not raised."""
+    golfers_db, team_db, tee_db = records
+    playing_handicap = tournament_playing_handicap(
+        tournament_db,
+        golfers_db,
+        tee_db,
+        db_courses.get_holes_by_tee_id(session, tee_db.id),
+        date_played,
+    )
+    submitted = round_input.golfer_playing_handicap
+    if round_input.playing_handicap_override is not None:
+        if log:
+            logger.info(
+                f"Tournament (id={tournament_db.id}): playing handicap for "
+                f"{_names(golfers_db)} set to {round_input.playing_handicap_override} "
+                f"(computed {playing_handicap})"
+            )
+        playing_handicap = round_input.playing_handicap_override
+    elif log and submitted is not None and submitted != playing_handicap:
+        logger.warning(
+            f"Tournament (id={tournament_db.id}): submitted playing handicap "
+            f"{submitted} for {_names(golfers_db)} differs from computed "
+            f"{playing_handicap}; saving computed"
+        )
+
+    holes_db = []
+    for hole_result_input in round_input.holes:
+        hole_db = db_courses.get_hole(session, hole_result_input.hole_id)
+        if not hole_db:
+            raise NotFoundError(f"Hole (id={hole_result_input.hole_id}) not found")
+        holes_db.append(hole_db)
+    scored = scoring_service.validate_round(
+        RoundValidationRequest(
+            date_played=date_played,
+            course_handicap=playing_handicap,
+            holes=sorted(
+                (
+                    HoleResultValidationRequest(
+                        number=hole_db.number,
+                        par=hole_db.par,
+                        stroke_index=hole_db.stroke_index,
+                        gross_score=hole_input.gross_score,
+                    )
+                    for hole_db, hole_input in zip(
+                        holes_db, round_input.holes, strict=True
+                    )
+                ),
+                key=lambda h: h.number,
+            ),
+        )
+    )
+    return _ScoredRound(
+        round_input=round_input,
+        golfers_db=golfers_db,
+        team_db=team_db,
+        tee_db=tee_db,
+        holes_db=holes_db,
+        playing_handicap=playing_handicap,
+        scored=scored,
+    )
+
+
+def _get_open_tournament(session: Session, tournament_id: int) -> Tournament:
+    tournament_db = db_tournaments.get_by_id(session, tournament_id)
+    if not tournament_db:
+        raise NotFoundError(f"Tournament (id={tournament_id}) not found")
+    return tournament_db
+
+
 def post_rounds(
     session: Session, tournament_input: TournamentInput
 ) -> list[RoundSummary]:
@@ -143,17 +273,14 @@ def post_rounds(
     raises ConflictError. All rounds are committed together, so an error leaves
     nothing behind. Playing handicaps are computed on the server (#431, D4):
     a submitted one that differs is logged and ignored, but a round's
-    playing_handicap_override (set by hand by the tournament scorer) is used. Raises NotFoundError
-    for a missing record, ValidationError for a round without golfers, listing
-    one twice or with more than 4, or with a hole score outside 1 to the
-    maximum strokes (D5), and ConflictError if the tournament is locked.
+    playing_handicap_override (set by hand by the tournament scorer) is used.
+    Raises NotFoundError for a missing record, ValidationError for a round
+    without golfers, listing one twice or with more than 4, or with a hole
+    score outside 1 to the maximum strokes (D5), and ConflictError if the
+    tournament is locked.
     """
     ahs = get_handicap_system_for_year(tournament_input.date_played.year)
-    tournament_db = db_tournaments.get_by_id(session, tournament_input.tournament_id)
-    if not tournament_db:
-        raise NotFoundError(
-            f"Tournament (id={tournament_input.tournament_id}) not found"
-        )
+    tournament_db = _get_open_tournament(session, tournament_input.tournament_id)
     if tournament_db.locked:
         raise ConflictError(
             f"Tournament '{tournament_db.name} ({tournament_db.year})' is locked"
@@ -161,87 +288,17 @@ def post_rounds(
 
     round_ids = []
     for round_input in tournament_input.rounds:
-        if not round_input.golfer_ids:
-            raise ValidationError(
-                f"Round for team (id={round_input.team_id}) has no golfers"
-            )
-        if len(round_input.golfer_ids) > MAX_ROUND_GOLFERS:
-            raise ValidationError(
-                f"Round for team (id={round_input.team_id}) has "
-                f"{len(round_input.golfer_ids)} golfers; at most {MAX_ROUND_GOLFERS}"
-            )
-        if len(set(round_input.golfer_ids)) != len(round_input.golfer_ids):
-            raise ValidationError(
-                f"Round for team (id={round_input.team_id}) lists a golfer more "
-                "than once"
-            )
-        golfers_db = []
-        for golfer_id in round_input.golfer_ids:
-            golfer_db = db_golfers.get_by_id(session, golfer_id)
-            if not golfer_db:
-                raise NotFoundError(f"Golfer (id={golfer_id}) not found")
-            golfers_db.append(golfer_db)
-        team_db = db_teams.get_by_id(session, round_input.team_id)
-        if not team_db:
-            raise NotFoundError(f"Team (id={round_input.team_id}) not found")
-        tee_db = db_courses.get_tee(session, round_input.tee_id)
-        if not tee_db:
-            raise NotFoundError(f"Tee (id={round_input.tee_id}) not found")
+        records = _round_records(session, round_input)
+        golfers_db, _, tee_db = records
         if _round_already_posted(session, tournament_db, tee_db.id, golfers_db):
             continue
-
-        playing_handicap = tournament_playing_handicap(
-            tournament_db,
-            golfers_db,
-            tee_db,
-            db_courses.get_holes_by_tee_id(session, tee_db.id),
-            tournament_input.date_played,
+        scored_round = _score_round(
+            session, tournament_db, round_input, records, tournament_input.date_played
         )
-        submitted = round_input.golfer_playing_handicap
-        if round_input.playing_handicap_override is not None:
-            logger.info(
-                f"Tournament (id={tournament_db.id}): playing handicap for "
-                f"{_names(golfers_db)} set to {round_input.playing_handicap_override} "
-                f"(computed {playing_handicap})"
-            )
-            playing_handicap = round_input.playing_handicap_override
-        elif submitted is not None and submitted != playing_handicap:
-            logger.warning(
-                f"Tournament (id={tournament_db.id}): submitted playing handicap "
-                f"{submitted} for {_names(golfers_db)} differs from computed "
-                f"{playing_handicap}; saving computed"
-            )
-
-        holes_db = []
-        for hole_result_input in round_input.holes:
-            hole_db = db_courses.get_hole(session, hole_result_input.hole_id)
-            if not hole_db:
-                raise NotFoundError(f"Hole (id={hole_result_input.hole_id}) not found")
-            holes_db.append(hole_db)
-        scored = scoring_service.validate_round(
-            RoundValidationRequest(
-                date_played=tournament_input.date_played,
-                course_handicap=playing_handicap,
-                holes=sorted(
-                    (
-                        HoleResultValidationRequest(
-                            number=hole_db.number,
-                            par=hole_db.par,
-                            stroke_index=hole_db.stroke_index,
-                            gross_score=hole_input.gross_score,
-                        )
-                        for hole_db, hole_input in zip(
-                            holes_db, round_input.holes, strict=True
-                        )
-                    ),
-                    key=lambda h: h.number,
-                ),
-            )
-        )
-        if not scored.is_valid:
+        if not scored_round.scored.is_valid:
             holes = ", ".join(
                 f"hole {h.number} ({h.gross_score}, allowed 1-{h.max_gross_score})"
-                for h in scored.holes
+                for h in scored_round.scored.holes
                 if not h.is_valid
             )
             raise ValidationError(f"Invalid scores for {_names(golfers_db)}: {holes}")
@@ -269,16 +326,18 @@ def post_rounds(
                 session,
                 round_id=round_db.id,
                 golfer_id=golfer_db.id,
-                playing_handicap=playing_handicap,
+                playing_handicap=scored_round.playing_handicap,
             )
 
-        for hole_db, hole_result_input in zip(holes_db, round_input.holes, strict=True):
+        for hole_db, hole_result_input in zip(
+            scored_round.holes_db, round_input.holes, strict=True
+        ):
             score = rounds_service.score_hole(
                 ahs,
                 par=hole_db.par,
                 stroke_index=hole_db.stroke_index,
                 gross_score=hole_result_input.gross_score,
-                playing_handicap=playing_handicap,
+                playing_handicap=scored_round.playing_handicap,
             )
             db_rounds.add_hole_result(
                 session,
