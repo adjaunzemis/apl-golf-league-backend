@@ -24,12 +24,16 @@ from app.models.tournament import (
     TournamentCreate,
     TournamentGolferHandicapData,
     TournamentInput,
+    TournamentStandings,
+    TournamentStandingsGolfer,
+    TournamentStandingsTeam,
     TournamentStatistics,
     TournamentTeamHandicapData,
 )
 from app.services import divisions as divisions_service
 from app.services import rounds as rounds_service
 from app.services.handicaps import get_handicap_index_data
+from app.utilities import tournament_scoring
 from app.utilities.golfer_statistics import add_round
 from app.utilities.handicap_systems import get_handicap_system_for_year
 
@@ -444,3 +448,52 @@ def get_statistics(session: Session, tournament_id: int) -> TournamentStatistics
 
     golfers = sorted(golfer_stats.values(), key=lambda g: g.gross_scoring.avg_score)
     return TournamentStatistics(tournament_id=tournament_id, golfers=golfers)
+
+
+def get_standings(session: Session, tournament_id: int) -> TournamentStandings:
+    """Team totals under the tournament's format (scramble or best-N), and
+    individual totals if it has an individual competition. Not yet sorted."""
+    tournament_info = db_tournaments.get_info(session, tournament_id)
+    round_data = db_tournaments.get_round_results(session, tournament_id)
+    standings = TournamentStandings(tournament_id=tournament_id)
+
+    for team in db_tournaments.get_teams(session, tournament_id):
+        team_rounds = [r for r in round_data if r.team_id == team.team_id]
+        if tournament_info.scramble:
+            gross_score, net_score = tournament_scoring.best_ball_scores(team_rounds)
+        elif tournament_info.bestball > 0:
+            gross_score, net_score = tournament_scoring.best_ball_scores(
+                team_rounds, num_balls=tournament_info.bestball
+            )
+        else:
+            continue
+        standings.teams.append(
+            TournamentStandingsTeam(
+                team_id=team.team_id,
+                team_name=team.name,
+                gross_score=gross_score,
+                net_score=net_score,
+            )
+        )
+    # TODO: Sort team standings and determine positions
+
+    if tournament_info.individual:
+        for golfer_id in sorted({r.golfer_id for r in round_data}):
+            golfer_rounds = [r for r in round_data if r.golfer_id == golfer_id]
+            gross_score, net_score = tournament_scoring.individual_scores(golfer_rounds)
+            standings.golfers.append(
+                TournamentStandingsGolfer(
+                    golfer_id=golfer_rounds[0].golfer_id,
+                    golfer_name=golfer_rounds[0].golfer_name,
+                    golfer_playing_handicap=sum(
+                        r.golfer_playing_handicap
+                        for r in golfer_rounds
+                        if r.golfer_playing_handicap is not None
+                    ),
+                    gross_score=gross_score,
+                    net_score=net_score,
+                )
+            )
+    # TODO: Sort individual standings and determine positions
+
+    return standings

@@ -1,4 +1,3 @@
-import numpy as np
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
@@ -24,9 +23,6 @@ from app.models.tournament import (
     TournamentFreeAgent,
     TournamentFreeAgentGolfer,
     TournamentInfo,
-    TournamentStandings,
-    TournamentStandingsGolfer,
-    TournamentStandingsTeam,
     TournamentTeam,
     TournamentTeamGolfer,
 )
@@ -272,113 +268,16 @@ def get_rounds_for_team(session: Session, team_id: int) -> list[RoundResults]:
     )
 
 
-def _compute_team_scores_best_ball(
-    rounds: list[RoundResults], num_balls: int = 1
-) -> tuple[int, int]:
-    gross_score = 0
-    net_score = 0
-    for hole_num in np.unique([h.number for r in rounds for h in r.holes]):
-        hole_gross_scores = [
-            h.gross_score for r in rounds for h in r.holes if h.number == hole_num
-        ]
-        if len(hole_gross_scores) < num_balls:
-            gross_score += sum(
-                hole_gross_scores
-            )  # TODO: handle "fewer golfers than n" case
-        else:
-            gross_score += sum(
-                sorted(hole_gross_scores)[:num_balls]
-            )  # take the "n" smallest scores
-
-        hole_net_scores = [
-            h.net_score for r in rounds for h in r.holes if h.number == hole_num
-        ]
-        if len(hole_net_scores) < num_balls:
-            net_score += sum(
-                hole_net_scores
-            )  # TODO: handle "fewer golfers than n" case
-        else:
-            net_score += sum(sorted(hole_net_scores)[:num_balls])
-
-    return gross_score, net_score
-
-
-def _compute_team_scores_scramble(rounds: list[RoundResults]) -> tuple[int, int]:
-    # NOTE: should only be one score per hole per team anyway
-    return _compute_team_scores_best_ball(rounds=rounds, num_balls=1)
-
-
-def _compute_individual_scores(rounds: list[RoundResults]) -> tuple[int, int]:
-    gross_score = sum([r.gross_score for r in rounds])
-    net_score = sum([r.net_score for r in rounds])
-    return gross_score, net_score
-
-
-def get_standings(session: Session, tournament_id: int) -> TournamentStandings:
-    tournament_info = get_info(session=session, tournament_id=tournament_id)
-
+def get_round_results(session: Session, tournament_id: int) -> list[RoundResults]:
+    """Every round of the tournament, with its golfer, team and hole results."""
     round_ids = session.exec(
         select(Round.id)
         .join(TournamentRoundLink, onclause=TournamentRoundLink.round_id == Round.id)
         .where(TournamentRoundLink.tournament_id == tournament_id)
     ).all()
-    round_data = db_rounds.get_tournament_rounds(
+    return db_rounds.get_tournament_rounds(
         session=session, tournament_id=tournament_id, round_ids=round_ids
     )
-
-    teams = get_teams(session=session, tournament_id=tournament_id)
-
-    standings = TournamentStandings(tournament_id=tournament_id)
-
-    for team in teams:
-        team_rounds = [r for r in round_data if r.team_id == team.team_id]
-
-        gross_score: int | None = None
-        net_score: int | None = None
-        if tournament_info.scramble:
-            gross_score, net_score = _compute_team_scores_scramble(rounds=team_rounds)
-        elif tournament_info.bestball > 0:
-            gross_score, net_score = _compute_team_scores_best_ball(
-                rounds=team_rounds, num_balls=tournament_info.bestball
-            )
-
-        if gross_score is not None and net_score is not None:
-            standings.teams.append(
-                TournamentStandingsTeam(
-                    team_id=team.team_id,
-                    team_name=team.name,
-                    gross_score=gross_score,
-                    net_score=net_score,
-                )
-            )
-
-    # TODO: Sort team standings and determine positions
-
-    if tournament_info.individual:
-        for golfer_id in np.unique([r.golfer_id for r in round_data]):
-            golfer_rounds = [r for r in round_data if r.golfer_id == golfer_id]
-
-            indiv_gross, indiv_net = _compute_individual_scores(rounds=golfer_rounds)
-
-            standings.golfers.append(
-                TournamentStandingsGolfer(
-                    golfer_id=golfer_rounds[0].golfer_id,
-                    golfer_name=golfer_rounds[0].golfer_name,
-                    golfer_playing_handicap=sum(
-                        [
-                            r.golfer_playing_handicap
-                            for r in golfer_rounds
-                            if r.golfer_playing_handicap is not None
-                        ]
-                    ),
-                    gross_score=indiv_gross,
-                    net_score=indiv_net,
-                )
-            )
-
-    # TODO: Sort individual standings and determine positions
-
-    return standings
 
 
 def get_tournaments(

@@ -217,3 +217,15 @@ def test_get_tournaments_with_unset_optional_fields(session: Session, league: Le
     assert data.secretary is None
     assert data.date is None
     assert data.members_entry_fee is None
+
+
+def test_get_round_results(session: Session, league: League):
+    (result,) = db_tournaments.get_round_results(session, league.tournament_id)
+    assert result.round_id == league.tournament_round_id
+    assert result.team_id == league.tournament_team_id
+    assert result.golfer_id == league.tournament_golfer_id
+    assert [h.gross_score for h in result.holes] == [5, 4, 5]
+
+
+def test_get_round_results_empty(session: Session, league: League):
+    assert db_tournaments.get_round_results(session, 99999) == []
