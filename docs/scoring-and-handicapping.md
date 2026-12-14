@@ -19,7 +19,7 @@ Sources:
 | Match points | `services/scoring.compute_match_results`, computed when match rounds are posted; `POST /matches/{id}/preview` | `flight-match-create` `computeTeam*Score` |
 | Default tee for a golfer in a match | `services/matches.get_match_scorecard` (`GET /matches/{id}/scorecard`): the division's primary tee on the track, else its secondary tee, matched by division id | `flight-match-create` `getTeeForDivision` (by division name) |
 | Hole and match winners for display | `services/matches.with_results` (`MatchData.hole_results`, `winner`, `winner_team_id`) | `match-scorecard-score-line` |
-| Tournament team scores | `utilities/tournament_scoring.py`, used by `services/tournaments.get_standings` | `tournament-scorecard-create`, `tournament-scorecard` |
+| Tournament team scores | `utilities/tournament_scoring.py`, used by `services/tournaments.get_standings` and the preview | `tournament-scorecard-create`, `tournament-scorecard` |
 | Tournament handicaps | `services/tournaments.tournament_playing_handicap`, computed when rounds are posted; `compile_tournament_handicaps` (admin report) | `tournament-scorecard-create` (no allowance) |
 | Score differential | `utilities` handicap systems | `qualifying-round-entry` |
 | Handicap index | `services/handicaps` | none |
@@ -105,6 +105,10 @@ Formats come from the tournament's flags (`strokeplay`, `bestball`, `scramble`, 
 | Individual | Each golfer's own round |
 
 The standings totals are computed by `utilities/tournament_scoring.best_ball_scores` (best ball and scramble) and `individual_scores`. If fewer golfers than N played a hole, all of their scores count.
+
+**Scorecards and live totals (#436):**
+- `GET /tournaments/{id}/teams/{team_id}/scorecard` gives a team's blank card. It has a round on each of the division's tees (primary, then secondary) for each golfer, or one for the whole team in a scramble on the first golfer's tees. Tees come from the golfer's division **id**. Each round has the playing handicap computed as for posting, and each hole's strokes and maximum.
+- `POST /tournaments/{id}/rounds/preview` takes the body of `POST /tournaments/rounds` and returns, without saving, each round's handicap and hole results. It also gives each team's round on each track (`utilities/tournament_scoring.team_round`): on each hole, best-N sums the N lowest scores (gross and net separately) with par N × par; a scramble counts its one score; otherwise every score counts. A hole has no team score until every round has one; a gross score of 0 is not yet entered.
 
 ### Tournament handicaps
 

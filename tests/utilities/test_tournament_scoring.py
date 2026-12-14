@@ -2,8 +2,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.models.hole_result import HoleResultData
-from app.models.round import RoundResults
+from app.models.hole_result import HoleResultData, HoleResultValidationResponse
+from app.models.round import RoundResults, RoundValidationResponse
 from app.utilities import tournament_scoring
 
 
@@ -51,3 +51,42 @@ def test_best_ball_without_rounds():
 
 def test_individual_scores():
     assert tournament_scoring.individual_scores(ROUNDS[1:]) == (27, 24)
+
+
+def scored(gross: list[int], net: list[int]) -> RoundValidationResponse:
+    return RoundValidationResponse.model_construct(
+        holes=[
+            HoleResultValidationResponse.model_construct(
+                number=number, par=4, gross_score=g, net_score=n
+            )
+            for number, (g, n) in enumerate(zip(gross, net, strict=True), start=1)
+        ]
+    )
+
+
+def test_team_round_best_two():
+    team = tournament_scoring.team_round(
+        1,
+        2,
+        [scored([5, 4], [4, 4]), scored([3, 6], [3, 5]), scored([4, 5], [2, 5])],
+        2,
+        2,
+    )
+    assert (team.team_id, team.track_id, team.par) == (1, 2, 16)
+    assert [(h.gross_score, h.net_score) for h in team.holes] == [(7, 5), (9, 9)]
+    assert (team.gross_score, team.net_score) == (16, 14)
+
+
+def test_team_round_sums_every_score():
+    team = tournament_scoring.team_round(
+        1, 2, [scored([5], [4]), scored([3], [3])], None
+    )
+    assert (team.par, team.gross_score, team.net_score) == (4, 8, 7)
+
+
+def test_team_round_waits_for_every_score():
+    team = tournament_scoring.team_round(
+        1, 2, [scored([5, 0], [4, 0]), scored([3, 4], [3, 4])], 1
+    )
+    assert [h.gross_score for h in team.holes] == [3, None]
+    assert team.gross_score is None
