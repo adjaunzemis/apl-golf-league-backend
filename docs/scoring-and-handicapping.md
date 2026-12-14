@@ -12,15 +12,15 @@ Sources:
 
 | Rule | Backend | Frontend copy still in use (to be removed, #431) |
 |---|---|---|
-| Playing handicap | `services/handicaps.playing_handicap_on_tee`; `GET /handicaps/playing-handicaps`; computed when match rounds are posted (tournaments: #436) | `shared/handicap.ts` `computePlayingHandicap` |
+| Playing handicap | `services/handicaps.playing_handicap_on_tee`; `GET /handicaps/playing-handicaps`; computed when match and tournament rounds are posted | `shared/handicap.ts` `computePlayingHandicap` |
 | Strokes per hole | `utilities` handicap systems | `shared/handicap.ts` `computeHandicapStrokes` |
 | Adjusted gross score | `utilities` handicap systems | `qualifying-round-entry` (`par + 5`) |
-| Maximum strokes per hole | `services/scoring.validate_round` | `shared/scorecard/hole-score.ts`; tournaments use 1–15 |
+| Maximum strokes per hole | `services/scoring.validate_round` | `shared/scorecard/hole-score.ts`; the tournament form uses 1–15 |
 | Match points | `services/scoring.compute_match_results`, computed when match rounds are posted; `POST /matches/{id}/preview` | `flight-match-create` `computeTeam*Score` |
 | Default tee for a golfer in a match | `services/matches.get_match_scorecard` (`GET /matches/{id}/scorecard`): the division's primary tee on the track, else its secondary tee, matched by division id | `flight-match-create` `getTeeForDivision` (by division name) |
 | Hole and match winners for display | `services/matches.with_results` (`MatchData.hole_results`, `winner`, `winner_team_id`) | `match-scorecard-score-line` |
-| Tournament team scores | `database/tournaments.py` (standings totals) | `tournament-scorecard-create`, `tournament-scorecard` |
-| Tournament handicaps | `services/tournaments.compile_tournament_handicaps` (admin report only) | `tournament-scorecard-create` (no allowance) |
+| Tournament team scores | `utilities/tournament_scoring.py`, used by `services/tournaments.get_standings` | `tournament-scorecard-create`, `tournament-scorecard` |
+| Tournament handicaps | `services/tournaments.tournament_playing_handicap`, computed when rounds are posted; `compile_tournament_handicaps` (admin report) | `tournament-scorecard-create` (no allowance) |
 | Score differential | `utilities` handicap systems | `qualifying-round-entry` |
 | Handicap index | `services/handicaps` | none |
 
@@ -71,7 +71,7 @@ The most a hole counts for handicap purposes (`compute_hole_adjusted_gross_score
 
 A league rule separate from the handicapping maximum. A hole's gross score must be from 1 to `2 × par + strokes` (`compute_hole_maximum_strokes`); `validate_round` marks any other score invalid.
 
-- **Tournaments (D5):** the same rule. The tournament entry form's 1–15 limit is replaced when tournament posting validates scores (#436).
+- **Tournaments (D5):** the same rule, checked when tournament rounds are posted (400 with the failing holes). The tournament entry form still checks 1–15 until adjaunzemis/apl-golf-league-frontend#361.
 
 ## Flight match scoring
 
@@ -104,7 +104,7 @@ Formats come from the tournament's flags (`strokeplay`, `bestball`, `scramble`, 
 | Sum (default) | All golfers' scores added |
 | Individual | Each golfer's own round |
 
-The standings total is computed in `database/tournaments.get_standings` (to move into a service, #436). If a team has fewer golfers than N, all of its scores count (to be decided in #436).
+The standings totals are computed by `utilities/tournament_scoring.best_ball_scores` (best ball and scramble) and `individual_scores`. If fewer golfers than N played a hole, all of their scores count.
 
 ### Tournament handicaps
 
@@ -112,8 +112,8 @@ The admin report `GET /tournaments/handicaps/{id}` (`compile_tournament_handicap
 
 - The index is the golfer's active index from rounds up to the tournament date, starting January 1 two years before it.
 - The course handicap is computed separately for the front and back tees of the golfer's division, then added: `round(allowance × (front + back))`. The allowance is 0.7 for a shamble and 1.0 otherwise.
-- Scramble team handicap (USGA recommendation): the golfers' handicaps sorted from lowest, weighted 25%, 20%, 15% and 10%. A team of 2 counts each golfer twice, and a team of 3 counts the middle golfer twice.
-- **Stored on rounds (D4):** each tournament round is 9 holes on one tee, so its playing handicap is per tee: `round_half_up(allowance × course handicap on that tee)`. For a scramble, the team round's playing handicap is the weighting above, applied to the golfers' per-tee playing handicaps. A golfer without an index plays as scratch (0). The admin report shows the same per-tee values. Implemented in #436; until then the tournament entry form computes a per-tee handicap with no allowance, using the first golfer's for a scramble.
+- Scramble team handicap (USGA recommendation): the golfers' handicaps sorted from lowest, weighted 25%, 20%, 15% and 10%, rounded half up (D2). A team of 2 counts each golfer twice, and a team of 3 counts the middle golfer twice. A round has at most 4 golfers.
+- **Stored on rounds (D4):** each tournament round is 9 holes on one tee, so its playing handicap is per tee: `round_half_up(allowance × course handicap on that tee)`. For a scramble, the team round's playing handicap is the weighting above, applied to the golfers' per-tee playing handicaps. A golfer without an index plays as scratch (0). Posting computes this (`tournament_playing_handicap`); a submitted value that differs is logged and ignored. The admin report still shows the front + back total above until it is changed to the per-tee values (#436).
 
 ## Score differential
 
