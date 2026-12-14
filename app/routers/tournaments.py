@@ -16,11 +16,13 @@ from app.models.tournament import (
     TournamentGolferHandicapData,
     TournamentInfo,
     TournamentInput,
+    TournamentPreview,
     TournamentRead,
     TournamentStandings,
     TournamentStatistics,
     TournamentTeam,
     TournamentTeamHandicapData,
+    TournamentTeamScorecard,
 )
 from app.models.user import User
 from app.services import tournaments as tournaments_service
@@ -183,6 +185,32 @@ def get_rounds_for_team(
             status_code=HTTPStatus.NOT_FOUND, detail="Tournament team not found"
         )
     return db_tournaments.get_rounds_for_team(session=session, team_id=team_id)
+
+
+@router.get(
+    "/{tournament_id}/teams/{team_id}/scorecard",
+    response_model=TournamentTeamScorecard,
+)
+def read_team_scorecard(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    tournament_id: int,
+    team_id: int,
+):
+    """A blank scorecard for the team: its rounds, tees, playing handicaps
+    and strokes per hole."""
+    return tournaments_service.get_team_scorecard(session, tournament_id, team_id)
+
+
+@router.post("/{tournament_id}/rounds/preview", response_model=TournamentPreview)
+def preview_tournament_rounds(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    tournament_id: int,
+    tournament_input: TournamentInput,
+):
+    """What posting these rounds would give, without saving them."""
+    return tournaments_service.preview_rounds(session, tournament_id, tournament_input)
 
 
 @router.get("/standings/{tournament_id}", response_model=TournamentStandings)

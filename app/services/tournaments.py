@@ -18,7 +18,7 @@ from app.exceptions import (
     ValidationError,
 )
 from app.models.composite import TournamentData
-from app.models.golfer import Golfer, TeamGolferStatistics
+from app.models.golfer import Golfer, GolferTeamData, TeamGolferStatistics
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult, HoleResultValidationRequest
 from app.models.round import (
@@ -37,11 +37,15 @@ from app.models.tournament import (
     TournamentCreate,
     TournamentGolferHandicapData,
     TournamentInput,
+    TournamentPreview,
+    TournamentPreviewRound,
+    TournamentScorecardRound,
     TournamentStandings,
     TournamentStandingsGolfer,
     TournamentStandingsTeam,
     TournamentStatistics,
     TournamentTeamHandicapData,
+    TournamentTeamScorecard,
 )
 from app.services import divisions as divisions_service
 from app.services import handicaps as handicaps_service
@@ -354,6 +358,165 @@ def post_rounds(
     session.commit()
     # TODO: clean up implementation of response
     return db_rounds.get_round_summaries(session=session, round_ids=round_ids)
+
+
+def preview_rounds(
+    session: Session, tournament_id: int, tournament_input: TournamentInput
+) -> TournamentPreview:
+    """What posting these rounds would give, without saving anything (#436):
+    each round's playing handicap, each hole's strokes, net, maximum and
+    validity, and each team's round on each track under the tournament's
+    format. A gross score of 0 is a hole not yet entered. Raises
+    ValidationError if the path and body name different tournaments, and as
+    post_rounds for missing records or a bad golfer list. Doesn't check
+    whether the tournament is locked or the rounds were already posted."""
+    if tournament_input.tournament_id != tournament_id:
+        raise ValidationError(
+            f"Tournament input (tournament_id={tournament_input.tournament_id}) "
+            f"is not for tournament (id={tournament_id})"
+        )
+    tournament_db = _get_open_tournament(session, tournament_id)
+    scored_rounds = [
+        _score_round(
+            session,
+            tournament_db,
+            round_input,
+            _round_records(session, round_input),
+            tournament_input.date_played,
+            log=False,
+        )
+        for round_input in tournament_input.rounds
+    ]
+
+    num_balls, par_multiplier = _team_format(tournament_db)
+    groups: dict[tuple[int, int], list[RoundValidationResponse]] = {}
+    for r in scored_rounds:
+        groups.setdefault((r.team_db.id, r.tee_db.track_id), []).append(r.scored)
+    return TournamentPreview(
+        tournament_id=tournament_db.id,
+        rounds=[
+            TournamentPreviewRound(
+                team_id=r.team_db.id,
+                golfer_ids=[g.id for g in r.golfers_db],
+                track_id=r.tee_db.track_id,
+                tee_id=r.tee_db.id,
+                playing_handicap=r.playing_handicap,
+                holes=r.scored.holes,
+                is_valid=r.scored.is_valid,
+            )
+            for r in scored_rounds
+        ],
+        team_rounds=[
+            tournament_scoring.team_round(
+                team_id, track_id, rounds, num_balls, par_multiplier
+            )
+            for (team_id, track_id), rounds in groups.items()
+        ],
+        is_valid=all(r.scored.is_valid for r in scored_rounds),
+    )
+
+
+def _team_format(tournament: Tournament) -> tuple[int | None, int]:
+    """How many scores count on a hole (None: all of them) and the par
+    multiplier: best-N counts N and plays to N x par, a scramble counts its
+    one score, otherwise every score counts."""
+    if tournament.scramble:
+        return 1, 1
+    if tournament.bestball:
+        return tournament.bestball, tournament.bestball
+    return None, 1
+
+
+def get_team_scorecard(
+    session: Session, tournament_id: int, team_id: int
+) -> TournamentTeamScorecard:
+    """A blank scorecard for a tournament team (#436): a round on each of its
+    division's tees (primary, then secondary) for each golfer, or for the
+    whole team in a scramble, with the playing handicap computed as for
+    posting (D4) and each hole's strokes and maximum.
+
+    Tees come from each golfer's division by id. A golfer whose division
+    isn't one of the tournament's gets no rounds. Raises NotFoundError for a
+    missing tournament or a team that isn't in it.
+    """
+    tournament_db = _get_open_tournament(session, tournament_id)
+    team_db = db_teams.get_by_id(session, team_id)
+    if (
+        team_db is None
+        or db_teams.get_tournament_id_for_team(session, team_id) != tournament_id
+    ):
+        raise NotFoundError(
+            f"Team (id={team_id}) not found in tournament (id={tournament_id})"
+        )
+    date_played = tournament_db.date or datetime.now(timezone.utc)
+    divisions = {d.id: d for d in db_tournaments.get_divisions(session, tournament_id)}
+    golfers = [
+        g for g in db_teams.get_golfers(session, team_id) if g.division_id in divisions
+    ]
+    for golfer in db_teams.get_golfers(session, team_id):
+        if golfer.division_id not in divisions:
+            logger.warning(
+                f"Tournament (id={tournament_id}): '{golfer.golfer_name}' is in "
+                f"division '{golfer.division_name}', not one of the tournament's"
+            )
+
+    def division_tees(division_id: int) -> list[int]:
+        division = divisions[division_id]
+        tee_ids = [division.primary_tee_id]
+        if division.secondary_tee_id and division.secondary_tee_id not in tee_ids:
+            tee_ids.append(division.secondary_tee_id)
+        return tee_ids
+
+    def scorecard_round(
+        golfers: list[GolferTeamData], division_id: int, tee_id: int
+    ) -> TournamentScorecardRound:
+        tee_db = db_courses.get_tee(session, tee_id)
+        holes = sorted(
+            db_courses.get_holes_by_tee_id(session, tee_id), key=lambda h: h.number
+        )
+        golfers_db = [db_golfers.get_by_id(session, g.golfer_id) for g in golfers]
+        playing_handicap = tournament_playing_handicap(
+            tournament_db, golfers_db, tee_db, holes, date_played
+        )
+        return TournamentScorecardRound(
+            golfer_ids=[g.golfer_id for g in golfers],
+            golfer_names=[g.golfer_name for g in golfers],
+            division_id=division_id,
+            course_id=tournament_db.course_id,
+            track_id=tee_db.track_id,
+            tee_id=tee_db.id,
+            playing_handicap=playing_handicap,
+            holes=handicaps_service.hole_playing_info(
+                holes, playing_handicap, date_played
+            ),
+        )
+
+    rounds: list[TournamentScorecardRound] = []
+    if tournament_db.scramble and golfers:
+        # One round per tee for the whole team, on the first golfer's tees
+        division_id = golfers[0].division_id
+        if len(golfers) > MAX_ROUND_GOLFERS:
+            raise ValidationError(
+                f"Team '{team_db.name}' has {len(golfers)} golfers; a scramble "
+                f"round has at most {MAX_ROUND_GOLFERS}"
+            )
+        rounds = [
+            scorecard_round(golfers, division_id, tee_id)
+            for tee_id in division_tees(division_id)
+        ]
+    else:
+        rounds = [
+            scorecard_round([golfer], golfer.division_id, tee_id)
+            for golfer in golfers
+            for tee_id in division_tees(golfer.division_id)
+        ]
+    return TournamentTeamScorecard(
+        tournament_id=tournament_db.id,
+        team_id=team_db.id,
+        team_name=team_db.name,
+        date_played=date_played,
+        rounds=rounds,
+    )
 
 
 # --- Handicaps -------------------------------------------------------------------
