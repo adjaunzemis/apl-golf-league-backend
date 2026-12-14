@@ -13,12 +13,14 @@ from app.models.golfer import Golfer, GolferAffiliation
 from app.models.hole import Hole
 from app.models.hole_result import HoleResult
 from app.models.round import HoleResultInput, Round, RoundInput
+from app.models.round_golfer_link import RoundGolferLink
 from app.models.team import Team
 from app.models.team_golfer_link import TeamGolferLink, TeamRole
+from app.models.tee import Tee
 from app.models.tournament import Tournament, TournamentCreate, TournamentInput
 from app.services import tournaments as tournaments_service
 from app.utilities.handicap_systems import get_handicap_system_for_year
-from tests.league_fixture import League
+from tests.league_fixture import League, set_playing_handicap
 
 
 def rounds_input(
@@ -361,10 +363,12 @@ def test_ids_come_from_the_url(league: League, session: Session):
 def test_post_rounds_scores_with_handicap_system_for_date_played(
     league: League, session: Session, year: int
 ):
-    data = rounds_input(session, league, golfer_playing_handicap=2)
+    set_playing_handicap(session, league.mens_tee_id, league.tournament_golfer_id, 2)
+    data = rounds_input(session, league)
     data.date_played = datetime(year, 7, 1, tzinfo=timezone.utc)
+    # The most strokes allowed: 2 x par + the one handicap stroke on each hole
     for hole_input in data.rounds[0].holes:
-        hole_input.gross_score = 9
+        hole_input.gross_score = 2 * session.get(Hole, hole_input.hole_id).par + 1
 
     (summary,) = tournaments_service.post_rounds(session, data)
 
@@ -378,14 +382,131 @@ def test_post_rounds_scores_with_handicap_system_for_date_played(
             ahs.compute_hole_adjusted_gross_score(
                 par=hole_result.hole.par,
                 stroke_index=hole_result.hole.stroke_index,
-                score=9,
+                score=hole_result.gross_score,
                 course_handicap=2,
             )
         )
 
 
-def test_post_rounds_needs_playing_handicap(league: League, session: Session):
-    data = rounds_input(session, league)
-    data.rounds[0].golfer_playing_handicap = None
-    with pytest.raises(ValidationError, match="needs a playing handicap"):
+# --- Server-computed playing handicaps and limits (#436, D4, D5) -----------------
+
+
+def posted_playing_handicaps(session: Session, round_id: int) -> set[int]:
+    links = session.exec(
+        select(RoundGolferLink).where(RoundGolferLink.round_id == round_id)
+    ).all()
+    return {link.playing_handicap for link in links}
+
+
+def test_post_rounds_computes_playing_handicap(league: League, session: Session):
+    set_playing_handicap(session, league.mens_tee_id, league.tournament_golfer_id, 6)
+    data = rounds_input(session, league, golfer_playing_handicap=11)
+    messages: list[str] = []
+    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
+    try:
+        (summary,) = tournaments_service.post_rounds(session, data)
+    finally:
+        logger.remove(handler_id)
+
+    assert posted_playing_handicaps(session, summary.round_id) == {6}
+    assert any(
+        "submitted playing handicap 11 for Tournament Golfer differs from computed 6"
+        in m
+        for m in messages
+    )
+
+
+def test_post_rounds_without_index_plays_scratch(league: League, session: Session):
+    data = rounds_input(session, league, golfer_playing_handicap=None)
+
+    (summary,) = tournaments_service.post_rounds(session, data)
+
+    assert posted_playing_handicaps(session, summary.round_id) == {0}
+
+
+def test_post_rounds_applies_shamble_allowance(league: League, session: Session):
+    set_playing_handicap(session, league.mens_tee_id, league.tournament_golfer_id, 10)
+    tournament = session.get(Tournament, league.tournament_id)
+    tournament.shamble = True
+    session.add(tournament)
+    session.commit()
+
+    (summary,) = tournaments_service.post_rounds(session, rounds_input(session, league))
+
+    # Index 9.0 is a course handicap of 9.96 on the tee: 0.7 x 9.96 = 6.97
+    assert posted_playing_handicaps(session, summary.round_id) == {7}
+
+
+def test_post_rounds_scramble_team_handicap(league: League, session: Session):
+    partner_id = add_golfer(session)
+    set_playing_handicap(session, league.mens_tee_id, league.tournament_golfer_id, 20)
+    set_playing_handicap(session, league.mens_tee_id, partner_id, 10)
+    data = rounds_input(
+        session, league, golfer_ids=[league.tournament_golfer_id, partner_id]
+    )
+
+    summaries = tournaments_service.post_rounds(session, data)
+
+    # One round for both golfers, with the team handicap:
+    # 0.25 x 10 + 0.20 x 10 + 0.15 x 20 + 0.10 x 20 = 9.5, half up
+    assert {summary.round_id for summary in summaries} == {summaries[0].round_id}
+    assert posted_playing_handicaps(session, summaries[0].round_id) == {10}
+
+
+def test_post_rounds_rejects_more_than_four_golfers(league: League, session: Session):
+    golfer_ids = [league.tournament_golfer_id] + [
+        add_golfer(session, f"Partner {i}") for i in range(4)
+    ]
+    data = rounds_input(session, league, golfer_ids=golfer_ids)
+    with pytest.raises(ValidationError, match="has 5 golfers; at most 4"):
         tournaments_service.post_rounds(session, data)
+
+
+def test_post_rounds_rejects_scores_out_of_range(league: League, session: Session):
+    data = rounds_input(session, league)  # no index: scratch, so 2 x par
+    for hole_input in data.rounds[0].holes:
+        if session.get(Hole, hole_input.hole_id).number == 2:  # par 3
+            hole_input.gross_score = 7
+
+    with pytest.raises(
+        ValidationError,
+        match=r"Invalid scores for Tournament Golfer: hole 2 \(7, allowed 1-6\)",
+    ):
+        tournaments_service.post_rounds(session, data)
+    assert round_count(session) == 3  # the league fixture's rounds only
+
+
+@pytest.mark.parametrize(
+    "shamble, handicap, expected",
+    [(False, 7, 7), (True, 10, 7), (None, 3, 3)],
+)
+def test_tournament_playing_handicap(
+    league: League, session: Session, shamble, handicap, expected
+):
+    set_playing_handicap(
+        session, league.mens_tee_id, league.tournament_golfer_id, handicap
+    )
+    tournament = session.get(Tournament, league.tournament_id)
+    tournament.shamble = shamble
+    tee = session.get(Tee, league.mens_tee_id)
+    holes = session.exec(select(Hole).where(Hole.tee_id == tee.id)).all()
+
+    assert (
+        tournaments_service.tournament_playing_handicap(
+            tournament,
+            [session.get(Golfer, league.tournament_golfer_id)],
+            tee,
+            holes,
+            datetime(2024, 7, 1, tzinfo=timezone.utc),
+        )
+        == expected
+    )
+
+
+def test_post_rounds_uses_playing_handicap_override(league: League, session: Session):
+    set_playing_handicap(session, league.mens_tee_id, league.tournament_golfer_id, 6)
+    data = rounds_input(session, league, playing_handicap_override=3)
+
+    (summary,) = tournaments_service.post_rounds(session, data)
+
+    assert posted_playing_handicaps(session, summary.round_id) == {3}
