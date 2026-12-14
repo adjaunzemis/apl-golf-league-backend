@@ -5,7 +5,8 @@ Defaults based on "today" must be computed per call, never as function or
 while the server runs (#331).
 """
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 
 def utc_now() -> datetime:
@@ -25,3 +26,14 @@ def default_handicap_window() -> tuple[datetime, datetime]:
         today + timedelta(days=1), time.min, tzinfo=timezone.utc
     )
     return min_date, max_date
+
+
+LEAGUE_TIMEZONE = ZoneInfo("America/New_York")
+
+
+def league_midnight(day: date) -> datetime:
+    """Midnight at the start of `day` in the league's time zone (Eastern), as
+    UTC: how dates the league enters without a time are stored (#437)."""
+    return datetime.combine(day, time.min, tzinfo=LEAGUE_TIMEZONE).astimezone(
+        timezone.utc
+    )

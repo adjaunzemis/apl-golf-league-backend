@@ -14,7 +14,7 @@ Sources:
 |---|---|---|
 | Playing handicap | `services/handicaps.playing_handicap_on_tee`; `GET /handicaps/playing-handicaps`; computed when match and tournament rounds are posted | `shared/handicap.ts` `computePlayingHandicap` |
 | Strokes per hole | `utilities` handicap systems | `shared/handicap.ts` `computeHandicapStrokes` |
-| Adjusted gross score | `utilities` handicap systems | `qualifying-round-entry` (`par + 5`) |
+| Adjusted gross score | `utilities` handicap systems; qualifying rounds in `services/handicaps.preview_qualifying_round` | `qualifying-round-entry` (`par + 5`) |
 | Maximum strokes per hole | `services/scoring.validate_round` | `shared/scorecard/hole-score.ts`; the tournament form uses 1–15 |
 | Match points | `services/scoring.compute_match_results`, computed when match rounds are posted; `POST /matches/{id}/preview` | `flight-match-create` `computeTeam*Score` |
 | Default tee for a golfer in a match | `services/matches.get_match_scorecard` (`GET /matches/{id}/scorecard`): the division's primary tee on the track, else its secondary tee, matched by division id | `flight-match-create` `getTeeForDivision` (by division name) |
@@ -151,11 +151,12 @@ The index is 0.96 × that average, **truncated** to a tenth, with a maximum of 3
 
 ## Qualifying scores
 
-A golfer without a league index posts qualifying scores (`create_qualifying_score`). Once there are two or more, the index is computed from their differentials.
+A golfer without a league index posts qualifying scores. Once there are two or more, the index is computed from their differentials with the handicap system for the year (D7). Only admins create or delete them (403 otherwise).
 
-- **Qualifying round:** each hole is adjusted to at most `par + 5`. The differential is computed from the total, as above.
-- **Official handicap index:** stored as two qualifying scores, each with a differential of half the official index.
-- Today the frontend computes the differentials, the split, `year` and the date. They move to the backend in #437.
+- **Qualifying round** (`POST /handicaps/qualifying-score/round`, `preview_qualifying_round`): 9 holes with par and gross score, the tee's 9-hole rating and slope. Each hole counts at most `par + 5` (`compute_qualifying_hole_maximum_score`). The differential is computed from the adjusted total, as above, rounded to the tenth. `POST /handicaps/qualifying-score/preview` returns the same values without saving.
+- **Official handicap index** (`POST /handicaps/qualifying-score/official-index`): stored as two qualifying scores, each with a differential of half the official index, in one commit.
+- **Dates:** the client sends the day played (`YYYY-MM-DD`). It's stored as midnight Eastern (`utilities/dates.league_midnight`), and `year` is that day's year. `date_updated` is the server's time.
+- The old `POST /handicaps/qualifying-score/` still stores a client-computed differential; one that differs from the server's is logged. It's removed in #438.
 
 ## Decisions
 
