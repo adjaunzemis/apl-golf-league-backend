@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -71,3 +71,18 @@ def test_default_handicap_window_follows_the_clock(monkeypatch: pytest.MonkeyPat
 
     assert first[1] == datetime(2026, 12, 2, tzinfo=timezone.utc)
     assert second[1] == datetime(2026, 12, 21, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(
+    "day, expected",
+    [
+        ((2026, 7, 1), datetime(2026, 7, 1, 4, tzinfo=timezone.utc)),  # EDT
+        ((2026, 1, 15), datetime(2026, 1, 15, 5, tzinfo=timezone.utc)),  # EST
+        # Clocks change at 2am, so midnight is still on the old time
+        ((2026, 3, 8), datetime(2026, 3, 8, 5, tzinfo=timezone.utc)),
+        ((2026, 11, 1), datetime(2026, 11, 1, 4, tzinfo=timezone.utc)),
+    ],
+)
+def test_league_midnight(day, expected):
+    assert dates.league_midnight(date(*day)) == expected
+    assert dates.league_midnight(date(*day)).tzinfo == timezone.utc

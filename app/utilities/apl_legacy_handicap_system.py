@@ -165,6 +165,11 @@ class APLLegacyHandicapSystem(WorldHandicapSystem):
 
         return (team_handicap_strokes, opponent_handicap_strokes)
 
+    def compute_qualifying_hole_maximum_score(self, par: int) -> int:
+        """The most a hole counts in a qualifying round, played before the
+        golfer has a league index (#437): par + 5."""
+        return par + 5
+
     def compute_handicap_index(self, record: list[float]) -> float:
         # Reference: APL Golf League Handicapping
         record_sorted = np.sort(record)

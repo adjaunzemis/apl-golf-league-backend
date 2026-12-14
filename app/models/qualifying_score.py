@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import Column
 from sqlalchemy import Enum as SAEnum
@@ -84,3 +84,58 @@ class QualifyingScoreUpdate(APLGLBaseModel):
 
 class QualifyingScoreRead(QualifyingScoreBase):
     id: int
+
+
+# --- Computed on the server (#437) ------------------------------------------------
+
+
+class QualifyingHoleInput(APLGLBaseModel):
+    par: int = Field(ge=3, le=6)
+    gross_score: int = Field(ge=1)
+
+
+class QualifyingRoundInput(APLGLBaseModel):
+    """A qualifying round as played: the server adjusts the scores and computes
+    the differential, the year and the stored date."""
+
+    golfer_id: int
+    date_played: date = Field(description="The day played (Eastern time)")
+    course_name: str = Field(min_length=1)
+    track_name: str = Field(min_length=1)
+    tee_name: str = Field(min_length=1)
+    tee_gender: TeeGender
+    tee_rating: float = Field(gt=0, description="For the holes played")
+    tee_slope: int = Field(ge=55, le=155)
+    holes: list[QualifyingHoleInput] = Field(min_length=9, max_length=9)
+    comment: str | None = None
+
+
+class QualifyingHolePreview(APLGLBaseModel):
+    number: int
+    par: int
+    gross_score: int
+    adjusted_gross_score: int
+    max_score: int
+
+
+class QualifyingRoundPreview(APLGLBaseModel):
+    """What posting a qualifying round would store, without saving it."""
+
+    golfer_id: int
+    year: int
+    date_played: datetime
+    tee_par: int
+    gross_score: int
+    adjusted_gross_score: int
+    score_differential: float
+    holes: list[QualifyingHolePreview]
+
+
+class OfficialHandicapIndexInput(APLGLBaseModel):
+    """An official handicap index, stored as two qualifying scores of half the
+    index each."""
+
+    golfer_id: int
+    handicap_index: float = Field(ge=-10, le=54)
+    date_played: date = Field(description="The day the index applies (Eastern time)")
+    comment: str | None = None

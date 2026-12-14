@@ -22,12 +22,21 @@ from app.models.handicap import (
 )
 from app.models.hole import Hole
 from app.models.hole_result import HoleResultUpdate
-from app.models.qualifying_score import QualifyingScore, QualifyingScoreCreate
+from app.models.qualifying_score import (
+    OfficialHandicapIndexInput,
+    QualifyingHolePreview,
+    QualifyingRoundInput,
+    QualifyingRoundPreview,
+    QualifyingScore,
+    QualifyingScoreCreate,
+    QualifyingScoreType,
+)
 from app.models.round import RoundUpdate
 from app.models.tee import Tee
 from app.services import rounds as rounds_service
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
+from app.utilities.dates import league_midnight
 from app.utilities.email import get_email_config
 from app.utilities.handicap_systems import get_handicap_system_for_year
 
@@ -389,25 +398,65 @@ def create_qualifying_score(
     use_legacy_handicapping: bool = False,
 ) -> QualifyingScore:
     """Saves the score and, once the golfer has more than one, sets their
-    handicap index from their qualifying scores. Both are committed together."""
+    handicap index from their qualifying scores. Both are committed together.
+
+    The client's score differential is stored as given. Clients should move to
+    create_qualifying_round, which computes it (#437); a differential that
+    differs from the one computed from the adjusted score is logged.
+    """
     golfer_db = db_golfers.get_by_id(session, qualifying_score.golfer_id)
     if not golfer_db:
         raise NotFoundError("Qualifying score data invalid, no such golfer")
-    qualifying_score_db = db_handicaps.create_qualifying_score(
-        session, qualifying_score
+    _log_differential_mismatch(qualifying_score, golfer_db)
+    (qualifying_score_db,) = _save_qualifying_scores(
+        session,
+        golfer_db,
+        [qualifying_score],
+        APLLegacyHandicapSystem() if use_legacy_handicapping else APLHandicapSystem(),
     )
+    return qualifying_score_db
+
+
+def _log_differential_mismatch(
+    qualifying_score: QualifyingScoreCreate, golfer: Golfer
+) -> None:
+    if qualifying_score.type != QualifyingScoreType.QUALIFYING_ROUND or None in (
+        qualifying_score.tee_rating,
+        qualifying_score.tee_slope,
+        qualifying_score.adjusted_gross_score,
+    ):
+        return
+    computed = float(
+        get_handicap_system_for_year(qualifying_score.year).compute_score_differential(
+            rating=qualifying_score.tee_rating,
+            slope=qualifying_score.tee_slope,
+            score=qualifying_score.adjusted_gross_score,
+        )
+    )
+    if round(qualifying_score.score_differential, 1) != computed:
+        logger.warning(
+            f"Qualifying score for {golfer.name}: submitted differential "
+            f"{qualifying_score.score_differential} differs from computed {computed}"
+        )
+
+
+def _save_qualifying_scores(
+    session: Session,
+    golfer: Golfer,
+    scores: list[QualifyingScoreCreate],
+    handicap_system: APLHandicapSystem | APLLegacyHandicapSystem,
+) -> list[QualifyingScore]:
+    """Saves the scores and, once the golfer has more than one, sets their
+    handicap index from them, in one commit."""
+    scores_db = [db_handicaps.create_qualifying_score(session, s) for s in scores]
 
     qualifying_scores_db = db_handicaps.get_qualifying_scores_for_golfer(
-        session, golfer_db.id
+        session, golfer.id
     )
     if len(qualifying_scores_db) > 1:
-        if use_legacy_handicapping:
-            handicap_system = APLLegacyHandicapSystem()
-        else:
-            handicap_system = APLHandicapSystem()
         db_golfers.update_golfer(
             session,
-            golfer_db.id,
+            golfer.id,
             GolferUpdate(
                 handicap_index=handicap_system.compute_handicap_index(
                     record=[score.score_differential for score in qualifying_scores_db]
@@ -417,8 +466,113 @@ def create_qualifying_score(
         )
 
     session.commit()
-    session.refresh(qualifying_score_db)
-    return qualifying_score_db
+    for score_db in scores_db:
+        session.refresh(score_db)
+    return scores_db
+
+
+def _get_golfer(session: Session, golfer_id: int) -> Golfer:
+    golfer_db = db_golfers.get_by_id(session, golfer_id)
+    if not golfer_db:
+        raise NotFoundError(f"Golfer (id={golfer_id}) not found")
+    return golfer_db
+
+
+def preview_qualifying_round(
+    session: Session, round_input: QualifyingRoundInput
+) -> QualifyingRoundPreview:
+    """Scores a qualifying round without saving it (#437): each hole counts at
+    most par + 5, and the differential uses the handicap system for the year
+    played. The date is stored as midnight Eastern. Raises NotFoundError for a
+    missing golfer."""
+    _get_golfer(session, round_input.golfer_id)
+    handicap_system = get_handicap_system_for_year(round_input.date_played.year)
+    holes = []
+    for number, hole in enumerate(round_input.holes, start=1):
+        max_score = handicap_system.compute_qualifying_hole_maximum_score(hole.par)
+        holes.append(
+            QualifyingHolePreview(
+                number=number,
+                par=hole.par,
+                gross_score=hole.gross_score,
+                adjusted_gross_score=min(hole.gross_score, max_score),
+                max_score=max_score,
+            )
+        )
+    adjusted = sum(h.adjusted_gross_score for h in holes)
+    return QualifyingRoundPreview(
+        golfer_id=round_input.golfer_id,
+        year=round_input.date_played.year,
+        date_played=league_midnight(round_input.date_played),
+        tee_par=sum(h.par for h in holes),
+        gross_score=sum(h.gross_score for h in holes),
+        adjusted_gross_score=adjusted,
+        score_differential=float(
+            handicap_system.compute_score_differential(
+                rating=round_input.tee_rating,
+                slope=round_input.tee_slope,
+                score=adjusted,
+            )
+        ),
+        holes=holes,
+    )
+
+
+def create_qualifying_round(
+    session: Session, round_input: QualifyingRoundInput
+) -> QualifyingScore:
+    """Saves a qualifying round scored as in preview_qualifying_round, and
+    updates the golfer's index once they have more than one qualifying score.
+    Raises NotFoundError for a missing golfer."""
+    preview = preview_qualifying_round(session, round_input)
+    (score_db,) = _save_qualifying_scores(
+        session,
+        _get_golfer(session, round_input.golfer_id),
+        [
+            QualifyingScoreCreate(
+                golfer_id=round_input.golfer_id,
+                year=preview.year,
+                type=QualifyingScoreType.QUALIFYING_ROUND,
+                score_differential=preview.score_differential,
+                date_updated=datetime.now(timezone.utc),
+                date_played=preview.date_played,
+                course_name=round_input.course_name,
+                track_name=round_input.track_name,
+                tee_name=round_input.tee_name,
+                tee_gender=round_input.tee_gender,
+                tee_par=preview.tee_par,
+                tee_rating=round_input.tee_rating,
+                tee_slope=round_input.tee_slope,
+                gross_score=preview.gross_score,
+                adjusted_gross_score=preview.adjusted_gross_score,
+                comment=round_input.comment,
+            )
+        ],
+        get_handicap_system_for_year(preview.year),
+    )
+    return score_db
+
+
+def create_official_index_scores(
+    session: Session, index_input: OfficialHandicapIndexInput
+) -> list[QualifyingScore]:
+    """Saves an official handicap index as two qualifying scores of half the
+    index each, and sets the golfer's index from their qualifying scores, in
+    one commit (#437). Raises NotFoundError for a missing golfer."""
+    golfer_db = _get_golfer(session, index_input.golfer_id)
+    year = index_input.date_played.year
+    score = QualifyingScoreCreate(
+        golfer_id=golfer_db.id,
+        year=year,
+        type=QualifyingScoreType.OFFICIAL_HANDICAP_INDEX,
+        score_differential=index_input.handicap_index / 2,
+        date_updated=datetime.now(timezone.utc),
+        date_played=league_midnight(index_input.date_played),
+        comment=index_input.comment,
+    )
+    return _save_qualifying_scores(
+        session, golfer_db, [score, score], get_handicap_system_for_year(year)
+    )
 
 
 def delete_qualifying_score(session: Session, qualifying_score_id: int) -> None:
