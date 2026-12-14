@@ -144,6 +144,15 @@ class MatchInput(APLGLBaseModel):
     rounds: list[RoundInput]
 
 
+class MatchPreviewInput(APLGLBaseModel):
+    """Rounds to preview for two teams, without a match (#434)."""
+
+    home_team_id: int
+    away_team_id: int
+    date_played: datetime
+    rounds: list[RoundInput]
+
+
 class MatchPreviewRound(APLGLBaseModel):
     """A round in a match preview: the playing handicap the server computed,
     and each hole's strokes, net, maximum and validity."""
@@ -151,20 +160,22 @@ class MatchPreviewRound(APLGLBaseModel):
     team_id: int
     golfer_ids: list[int]
     tee_id: int
-    playing_handicap: int
+    playing_handicap: int | None = Field(
+        description="None for a golfer without a handicap index: no strokes"
+    )
     holes: list[HoleResultValidationResponse]
     is_valid: bool
 
 
 class MatchPreview(APLGLBaseModel):
-    """What posting the match's rounds would give, without saving them (#434).
+    """What posting the rounds would give, without saving them (#434).
 
     Hole results show the team strokes on every hole even before scores are
     entered (a gross score of 0); winners and points mean something only for
     entered holes. Points and the winner are given only when every hole score
     is valid."""
 
-    match_id: int
+    match_id: int | None = Field(description="None for a preview without a match")
     rounds: list[MatchPreviewRound]
     hole_results: list[MatchHoleResult] = Field(
         default_factory=list,
