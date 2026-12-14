@@ -248,3 +248,30 @@ def test_preview_rejected(league: League, session: Session):
     data.tournament_id = 99999
     with pytest.raises(NotFoundError, match=r"Tournament \(id=99999\) not found"):
         tournaments_service.preview_rounds(session, 99999, data)
+
+
+def test_team_rounds_counts_a_scramble_round_once(
+    league: League, session: Session, three_golfers
+):
+    set_format(session, league, scramble=True)
+    data = preview_input(session, league, {three_golfers[1]: [4, 3, 4]})
+    data.rounds[0].golfer_ids = three_golfers[1:]
+    tournaments_service.post_rounds(session, data)
+
+    team_rounds = tournaments_service.get_team_rounds(
+        session, league.tournament_id, league.tournament_team_id
+    )
+
+    # The fixture golfer's round (5, 4, 5) and the scramble round on the same
+    # track: the best of the two on each hole
+    (team,) = team_rounds
+    assert [h.gross_score for h in team.holes] == [4, 3, 4]
+
+
+def test_team_rounds_not_found(league: League, session: Session):
+    with pytest.raises(NotFoundError):
+        tournaments_service.get_team_rounds(session, 99999, league.tournament_team_id)
+    with pytest.raises(NotFoundError):
+        tournaments_service.get_team_rounds(
+            session, league.tournament_id, league.home_team_id
+        )

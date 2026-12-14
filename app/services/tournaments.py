@@ -24,6 +24,7 @@ from app.models.hole_result import HoleResult, HoleResultValidationRequest
 from app.models.round import (
     Round,
     RoundInput,
+    RoundResults,
     RoundSummary,
     RoundType,
     RoundValidationRequest,
@@ -45,6 +46,7 @@ from app.models.tournament import (
     TournamentStandingsTeam,
     TournamentStatistics,
     TournamentTeamHandicapData,
+    TournamentTeamRound,
     TournamentTeamScorecard,
 )
 from app.services import divisions as divisions_service
@@ -427,6 +429,41 @@ def _team_format(tournament: Tournament) -> tuple[int | None, int]:
     return None, 1
 
 
+def get_team_rounds(
+    session: Session, tournament_id: int, team_id: int
+) -> list[TournamentTeamRound]:
+    """The team's round on each track from its posted rounds, under the
+    tournament's format (as in the preview). Raises NotFoundError for a
+    missing tournament or a team that isn't in it."""
+    tournament_db = _get_open_tournament(session, tournament_id)
+    _get_tournament_team(session, tournament_id, team_id)
+    num_balls, par_multiplier = _team_format(tournament_db)
+    groups: dict[int, dict[int, RoundResults]] = {}
+    for round_results in db_tournaments.get_rounds_for_team(session, team_id):
+        # A scramble round is listed once for each of its golfers
+        groups.setdefault(round_results.track_id, {})[round_results.round_id] = (
+            round_results
+        )
+    return [
+        tournament_scoring.team_round(
+            team_id, track_id, list(rounds.values()), num_balls, par_multiplier
+        )
+        for track_id, rounds in groups.items()
+    ]
+
+
+def _get_tournament_team(session: Session, tournament_id: int, team_id: int) -> Team:
+    team_db = db_teams.get_by_id(session, team_id)
+    if (
+        team_db is None
+        or db_teams.get_tournament_id_for_team(session, team_id) != tournament_id
+    ):
+        raise NotFoundError(
+            f"Team (id={team_id}) not found in tournament (id={tournament_id})"
+        )
+    return team_db
+
+
 def get_team_scorecard(
     session: Session, tournament_id: int, team_id: int
 ) -> TournamentTeamScorecard:
@@ -440,14 +477,7 @@ def get_team_scorecard(
     missing tournament or a team that isn't in it.
     """
     tournament_db = _get_open_tournament(session, tournament_id)
-    team_db = db_teams.get_by_id(session, team_id)
-    if (
-        team_db is None
-        or db_teams.get_tournament_id_for_team(session, team_id) != tournament_id
-    ):
-        raise NotFoundError(
-            f"Team (id={team_id}) not found in tournament (id={tournament_id})"
-        )
+    team_db = _get_tournament_team(session, tournament_id, team_id)
     date_played = tournament_db.date or datetime.now(timezone.utc)
     divisions = {d.id: d for d in db_tournaments.get_divisions(session, tournament_id)}
     golfers = [

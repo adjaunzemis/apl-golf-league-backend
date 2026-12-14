@@ -147,3 +147,50 @@ def test_standings_without_format(
         "teams": [],
         "golfers": [],
     }
+
+
+@pytest.mark.parametrize(
+    "flags, par, gross, net",
+    [
+        ({"bestball": 1}, 12, 11, 10),
+        ({"bestball": 2}, 24, 25, 24),
+        ({"scramble": True}, 12, 11, 10),
+        ({}, 12, 41, 38),  # every score counts
+    ],
+)
+def test_read_team_rounds_matches_standings(
+    league: League,
+    session: Session,
+    client_unauthorized: TestClient,
+    team_rounds,
+    flags,
+    par,
+    gross,
+    net,
+):
+    set_format(session, league, **flags)
+
+    response = client_unauthorized.get(
+        f"/tournaments/{league.tournament_id}/teams/{league.tournament_team_id}/team-rounds"
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    (team,) = response.json()
+    assert (team["team_id"], team["track_id"]) == (
+        league.tournament_team_id,
+        league.track_id,
+    )
+    assert (team["par"], team["gross_score"], team["net_score"]) == (par, gross, net)
+    assert len(team["holes"]) == 3
+
+
+def test_read_team_rounds_team_not_in_tournament(
+    league: League, session: Session, client_unauthorized: TestClient
+):
+    team_id = league.tournament_team_id
+    # The fixture's round is the team's only one
+    assert tournaments_service.get_team_rounds(session, league.tournament_id, team_id)
+    response = client_unauthorized.get(
+        f"/tournaments/{league.tournament_id}/teams/{league.home_team_id}/team-rounds"
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
