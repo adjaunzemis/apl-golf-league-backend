@@ -231,7 +231,7 @@ def log_messages():
     logger.remove(handler_id)
 
 
-def add_scramble_partner(league: League, session: Session) -> None:
+def add_scramble_partner(league: League, session: Session) -> int:
     tournament = session.get(Tournament, league.tournament_id)
     tournament.scramble = True
     partner = Golfer(name="Partner", affiliation=GolferAffiliation.APL_EMPLOYEE)
@@ -246,6 +246,7 @@ def add_scramble_partner(league: League, session: Session) -> None:
         )
     )
     session.commit()
+    return partner.id
 
 
 def test_compile_handicaps_individual(league: League, session: Session):
@@ -270,10 +271,48 @@ def test_compile_handicaps_scramble_team(league: League, session: Session):
     assert len(golfers) == 2
     (team,) = teams
     assert team.team == "Tee Party"
-    assert team.tournament_team_handicap == (
-        tournaments_service.compute_team_handicap_scramble(
-            [g.tournament_course_handicap for g in golfers]
+
+
+@pytest.mark.parametrize("shamble", [False, True])
+def test_compile_handicaps_per_tee(league: League, session: Session, shamble):
+    """D4: the report shows the playing handicaps stored on the rounds, one per
+    tee with the allowance, and the scramble team's per-tee handicaps."""
+    partner_id = add_scramble_partner(league, session)
+    tournament = session.get(Tournament, league.tournament_id)
+    tournament.shamble = shamble
+    session.add(tournament)
+    for golfer_id, index in ((league.tournament_golfer_id, 20.0), (partner_id, 8.4)):
+        golfer = session.get(Golfer, golfer_id)
+        golfer.handicap_index = index
+        session.add(golfer)
+    session.commit()
+
+    golfers, teams = tournaments_service.compile_tournament_handicaps(
+        session=session, tournament_id=league.tournament_id
+    )
+
+    def on_tee(golfer_ids: list[int], tee_id: int) -> int:
+        return tournaments_service.tournament_playing_handicap(
+            tournament,
+            [session.get(Golfer, g) for g in golfer_ids],
+            session.get(Tee, tee_id),
+            session.exec(select(Hole).where(Hole.tee_id == tee_id)).all(),
+            tournament.date,
         )
+
+    golfer = next(g for g in golfers if g.golfer == "Tournament Golfer")
+    front = on_tee([league.tournament_golfer_id], league.ladies_tee_id)
+    back = on_tee([league.tournament_golfer_id], league.mens_tee_id)
+    assert front > 0 and back > 0
+    assert (golfer.handicap_index, golfer.front_course_handicap) == (20.0, front)
+    assert (golfer.back_course_handicap, golfer.tournament_course_handicap) == (
+        back,
+        front + back,
+    )
+    (team,) = teams
+    both = [league.tournament_golfer_id, partner_id]
+    assert team.tournament_team_handicap == (
+        on_tee(both, league.ladies_tee_id) + on_tee(both, league.mens_tee_id)
     )
 
 
@@ -296,7 +335,7 @@ def test_compile_handicaps_logs_whole_messages(
     )
 
     (team,) = teams
-    (team_line,) = [m for m in log_messages if m.startswith(f"{team.team}: [")]
+    (team_line,) = [m for m in log_messages if m.startswith(f"{team.team}: front ")]
     assert team_line.endswith(f"-> {team.tournament_team_handicap}")
 
 
