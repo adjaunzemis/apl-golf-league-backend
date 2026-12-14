@@ -187,9 +187,12 @@ class RoundInput(APLGLBaseModel):
     team_id: int
     golfer_id: int | None = None  # TODO: Remove, deprecated
     golfer_ids: list[int]
-    # Ignored for flight matches when the server can compute it (#433). Needed
-    # for tournament rounds until #436
+    # Ignored when the server can compute it (#433, #436); remove once clients
+    # stop sending it (#438)
     golfer_playing_handicap: int | None = None
+    # A playing handicap the tournament scorer sets by hand, used in place of
+    # the computed one. Tournament rounds only (#436)
+    playing_handicap_override: int | None = None
     course_id: int
     track_id: int
     tee_id: int
