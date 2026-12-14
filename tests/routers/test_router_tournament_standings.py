@@ -14,7 +14,7 @@ from app.models.round import HoleResultInput, RoundInput
 from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.models.tournament import Tournament, TournamentInput
 from app.services import tournaments as tournaments_service
-from tests.league_fixture import League
+from tests.league_fixture import League, set_playing_handicap
 
 
 @pytest.fixture()
@@ -23,6 +23,7 @@ def team_rounds(league: League, session: Session) -> dict[str, int]:
     - the fixture's golfer: gross 5, 4, 5 and no strokes (net 5, 4, 5)
     - Low: gross 4, 4, 4, playing handicap 0 (net 4, 4, 4)
     - High: gross 6, 3, 6, playing handicap 9, a stroke on each hole (net 5, 2, 5)
+    The server computes the playing handicaps from the golfers' indexes (D4).
     """
     holes = session.exec(select(Hole).where(Hole.tee_id == league.mens_tee_id)).all()
     golfer_ids = {}
@@ -34,6 +35,7 @@ def team_rounds(league: League, session: Session) -> dict[str, int]:
         golfer = Golfer(name=name, affiliation=GolferAffiliation.APL_EMPLOYEE)
         session.add(golfer)
         session.flush()
+        set_playing_handicap(session, league.mens_tee_id, golfer.id, playing_handicap)
         session.add(
             TeamGolferLink(
                 team_id=league.tournament_team_id,

@@ -464,3 +464,20 @@ def test_update_tournament_with_own_division(
     session.rollback()
     session.expire_all()
     assert session.get(Division, league.tournament_division_id).name == "Renamed"
+
+
+def test_post_tournament_rounds_score_out_of_range(
+    league: League, session: Session, client_admin
+):
+    payload = rounds_payload(session, league)
+    del payload["rounds"][0]["golfer_playing_handicap"]  # computed: no index, 0
+    for hole in payload["rounds"][0]["holes"]:
+        hole["gross_score"] = 15  # the old limit; 2 x par is at most 10 here
+    rounds_before = len(session.exec(select(Round)).all())
+
+    response = client_admin.post("/tournaments/rounds", json=payload)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json()["detail"].startswith("Invalid scores for Tournament Golfer")
+    session.rollback()
+    assert len(session.exec(select(Round)).all()) == rounds_before
