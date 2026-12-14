@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Protocol
 
 from loguru import logger
 from sqlmodel import Session
@@ -24,6 +25,7 @@ from app.models.match import (
     MatchHoleWinner,
     MatchInput,
     MatchPreview,
+    MatchPreviewInput,
     MatchPreviewRound,
     MatchScorecard,
     MatchUpdate,
@@ -135,12 +137,19 @@ class _ScoredRound:
     golfers_db: list[Golfer]
     tee_db: Tee
     holes_db: list[Hole]  # in the order submitted
-    playing_handicap: int
+    playing_handicap: int | None
     scored: RoundValidationResponse
 
 
+class _Teams(Protocol):
+    """The two teams playing: a match, or the input for a preview."""
+
+    home_team_id: int
+    away_team_id: int
+
+
 def _winner(
-    match: Match | MatchData, home_score: float | None, away_score: float | None
+    match: _Teams, home_score: float | None, away_score: float | None
 ) -> tuple[MatchHoleWinner | None, int | None]:
     """The team with more points (#435), or a tie; None until scored."""
     if home_score is None or away_score is None:
@@ -173,14 +182,21 @@ def _get_match_for_input(session: Session, match_input: MatchInput) -> Match:
 
 
 def _score_rounds(
-    session: Session, match_db: Match, match_input: MatchInput, *, log: bool = True
+    session: Session,
+    teams: _Teams,
+    date_played: datetime,
+    rounds: list[RoundInput],
+    *,
+    match_id: int | None = None,
+    log: bool = True,
 ) -> list[_ScoredRound]:
     """Looks up each round's records, computes its playing handicap and scores
     its holes. Writes nothing. Raises NotFoundError for a missing record and
-    ValidationError for a team that isn't playing in the match; invalid hole
-    scores are reported in each round's `scored`, not raised."""
+    ValidationError for a team that isn't one of the two playing; invalid hole
+    scores, and a missing playing handicap, are reported in each round, not
+    raised. A round without a playing handicap is scored with no strokes."""
     scored_rounds = []
-    for round_input in match_input.rounds:
+    for round_input in rounds:
         golfers_db = []
         for golfer_id in round_input.golfer_ids:
             golfer_db = db_golfers.get_by_id(session, golfer_id)
@@ -191,16 +207,24 @@ def _score_rounds(
         team_db = db_teams.get_by_id(session, round_input.team_id)
         if not team_db:
             raise NotFoundError(f"Team (id={round_input.team_id}) not found")
-        if team_db.id not in (match_db.home_team_id, match_db.away_team_id):
+        if team_db.id not in (teams.home_team_id, teams.away_team_id):
             raise ValidationError(
-                f"Team (id={team_db.id}) is not playing in match (id={match_db.id})"
+                f"Team (id={team_db.id}) is not playing in match (id={match_id})"
+                if match_id is not None
+                else f"Team (id={team_db.id}) is not one of the teams playing"
             )
 
         tee_db = db_courses.get_tee(session, round_input.tee_id)
         if not tee_db:
             raise NotFoundError(f"Tee (id={round_input.tee_id}) not found")
         playing_handicap = _playing_handicap(
-            session, match_db, match_input, round_input, golfers_db, tee_db, log=log
+            session,
+            match_id,
+            date_played,
+            round_input,
+            golfers_db,
+            tee_db,
+            log=log,
         )
 
         holes_db = []
@@ -212,8 +236,8 @@ def _score_rounds(
 
         scored = scoring_service.validate_round(
             RoundValidationRequest(
-                date_played=match_input.date_played,
-                course_handicap=playing_handicap,
+                date_played=date_played,
+                course_handicap=playing_handicap or 0,
                 holes=sorted(
                     (
                         HoleResultValidationRequest(
@@ -268,8 +292,20 @@ def post_rounds(
             f"Rounds already submitted for match (id={match_input.match_id})"
         )
 
-    scored_rounds = _score_rounds(session, match_db, match_input)
+    scored_rounds = _score_rounds(
+        session,
+        match_db,
+        match_input.date_played,
+        match_input.rounds,
+        match_id=match_db.id,
+    )
     for scored_round in scored_rounds:
+        if scored_round.playing_handicap is None:
+            names = " and ".join(g.name for g in scored_round.golfers_db)
+            raise ValidationError(
+                f"Cannot score the round for {names}: no handicap index and no "
+                "playing handicap given"
+            )
         if not scored_round.scored.is_valid:
             raise ValidationError(
                 _invalid_scores_message(scored_round.golfers_db, scored_round.scored)
@@ -393,35 +429,36 @@ def _match_points(
 
 def _playing_handicap(
     session: Session,
-    match_db: Match,
-    match_input: MatchInput,
+    match_id: int | None,
+    date_played: datetime,
     round_input: RoundInput,
     golfers_db: list[Golfer],
     tee_db: Tee,
     *,
     log: bool = True,
-) -> int:
+) -> int | None:
     """The playing handicap for a round (#433): computed from the golfer's
-    handicap index and the tee. The submitted one is kept only if it can't be
-    computed (a round for more than one golfer, or no established index)."""
+    handicap index and the tee. The submitted one (which may be None) is kept
+    only if it can't be computed: a round for more than one golfer, or no
+    established index."""
     submitted = round_input.golfer_playing_handicap
     if len(golfers_db) != 1:
         return submitted
     holes = db_courses.get_holes_by_tee_id(session, tee_db.id)
     computed = handicaps_service.playing_handicap_on_tee(
-        golfers_db[0], tee_db, holes, match_input.date_played
+        golfers_db[0], tee_db, holes, date_played
     )
     if computed is None:
         if not log:
             return submitted
         logger.warning(
-            f"Match (id={match_db.id}): '{golfers_db[0].name}' has no handicap "
+            f"Match (id={match_id}): '{golfers_db[0].name}' has no handicap "
             f"index, keeping the submitted playing handicap {submitted}"
         )
         return submitted
     if computed != submitted and log:
         logger.warning(
-            f"Match (id={match_db.id}): submitted playing handicap {submitted} for "
+            f"Match (id={match_id}): submitted playing handicap {submitted} for "
             f"'{golfers_db[0].name}' differs from computed {computed}; saving computed"
         )
     return computed
@@ -430,14 +467,11 @@ def _playing_handicap(
 def preview_match(
     session: Session, match_id: int, match_input: MatchInput
 ) -> MatchPreview:
-    """What posting these rounds would give, without saving anything (#434):
-    the computed playing handicaps, each hole's strokes, net, maximum and
-    validity, the hole results and, when every score is valid, the points and
-    winner. A gross score of 0 is a hole not yet entered.
-
-    Raises ValidationError if the path and body name different matches, and
-    as post_rounds for missing records or a team not in the match. Doesn't
-    check whether the flight is locked or rounds were already posted.
+    """What posting these rounds would give, without saving anything (#434).
+    See _preview. Raises ValidationError if the path and body name different
+    matches, and as post_rounds for missing records or a team not in the
+    match. Doesn't check whether the flight is locked or rounds were already
+    posted.
     """
     if match_input.match_id != match_id:
         raise ValidationError(
@@ -445,13 +479,51 @@ def preview_match(
             f"(id={match_id})"
         )
     match_db = _get_match_for_input(session, match_input)
-    scored_rounds = _score_rounds(session, match_db, match_input, log=False)
+    scored_rounds = _score_rounds(
+        session,
+        match_db,
+        match_input.date_played,
+        match_input.rounds,
+        match_id=match_db.id,
+        log=False,
+    )
+    return _preview(match_db, match_input.date_played, scored_rounds, match_db.id)
 
+
+def preview_rounds(session: Session, preview_input: MatchPreviewInput) -> MatchPreview:
+    """A preview for two teams without a match: a printed blank scorecard,
+    for example. Raises NotFoundError for a missing record and ValidationError
+    for a round of another team, or two teams that are the same."""
+    if preview_input.home_team_id == preview_input.away_team_id:
+        raise ValidationError("The home and away teams must be different")
+    for team_id in (preview_input.home_team_id, preview_input.away_team_id):
+        if db_teams.get_by_id(session, team_id) is None:
+            raise NotFoundError(f"Team (id={team_id}) not found")
+    scored_rounds = _score_rounds(
+        session,
+        preview_input,
+        preview_input.date_played,
+        preview_input.rounds,
+        log=False,
+    )
+    return _preview(preview_input, preview_input.date_played, scored_rounds, None)
+
+
+def _preview(
+    teams: _Teams,
+    date_played: datetime,
+    scored_rounds: list[_ScoredRound],
+    match_id: int | None,
+) -> MatchPreview:
+    """The computed playing handicaps, each hole's strokes, net, maximum and
+    validity, the hole results and, when every score is valid, the points and
+    winner. A gross score of 0 is a hole not yet entered. A round without a
+    playing handicap (no index) is shown with no strokes, and isn't valid."""
     home_rounds = [
-        r.scored for r in scored_rounds if r.team_db.id == match_db.home_team_id
+        r.scored for r in scored_rounds if r.team_db.id == teams.home_team_id
     ]
     away_rounds = [
-        r.scored for r in scored_rounds if r.team_db.id == match_db.away_team_id
+        r.scored for r in scored_rounds if r.team_db.id == teams.away_team_id
     ]
     hole_counts = {len(r.holes) for r in home_rounds + away_rounds}
     can_score = (
@@ -460,7 +532,9 @@ def preview_match(
         and len(hole_counts) == 1
         and 0 not in hole_counts
     )
-    is_valid = can_score and all(r.scored.is_valid for r in scored_rounds)
+    is_valid = can_score and all(
+        r.scored.is_valid and r.playing_handicap is not None for r in scored_rounds
+    )
 
     hole_results = []
     home_score = away_score = None
@@ -468,14 +542,14 @@ def preview_match(
         hole_results, home_score, away_score = scoring_service.compute_match_results(
             home_team_rounds=home_rounds,
             away_team_rounds=away_rounds,
-            date_played=match_input.date_played,
+            date_played=date_played,
         )
         if not is_valid:
             home_score = away_score = None
 
-    winner, winner_team_id = _winner(match_db, home_score, away_score)
+    winner, winner_team_id = _winner(teams, home_score, away_score)
     return MatchPreview(
-        match_id=match_db.id,
+        match_id=match_id,
         rounds=[
             MatchPreviewRound(
                 team_id=r.team_db.id,
@@ -483,7 +557,7 @@ def preview_match(
                 tee_id=r.tee_db.id,
                 playing_handicap=r.playing_handicap,
                 holes=r.scored.holes,
-                is_valid=r.scored.is_valid,
+                is_valid=r.scored.is_valid and r.playing_handicap is not None,
             )
             for r in scored_rounds
         ],
