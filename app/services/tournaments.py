@@ -147,6 +147,11 @@ def post_rounds(
             raise ValidationError(
                 f"Round for team (id={round_input.team_id}) has no golfers"
             )
+        if round_input.golfer_playing_handicap is None:
+            # The server computes tournament handicaps from #436
+            raise ValidationError(
+                f"Round for team (id={round_input.team_id}) needs a playing handicap"
+            )
         if len(set(round_input.golfer_ids)) != len(round_input.golfer_ids):
             raise ValidationError(
                 f"Round for team (id={round_input.team_id}) lists a golfer more "

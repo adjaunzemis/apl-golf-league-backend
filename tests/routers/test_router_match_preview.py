@@ -121,3 +121,28 @@ def test_read_match_scorecard_requires_track(
 ):
     response = client_unauthorized.get(f"/matches/{open_match.id}/scorecard")
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_preview_rounds_without_match(
+    league: League, open_match: Match, session: Session, client_unauthorized
+):
+    payload = match_rounds_payload(session, league, open_match)
+    for round_payload in payload["rounds"]:
+        del round_payload["golfer_playing_handicap"]
+        for hole in round_payload["holes"]:
+            hole["gross_score"] = 0
+    body = {
+        "home_team_id": league.home_team_id,
+        "away_team_id": league.away_team_id,
+        "date_played": payload["date_played"],
+        "rounds": payload["rounds"],
+    }
+
+    response = client_unauthorized.post("/matches/preview", json=body)
+
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data["match_id"] is None
+    assert [r["playing_handicap"] for r in data["rounds"]] == [4, 4]
+    assert [h["handicap_strokes"] for h in data["rounds"][0]["holes"]] == [1, 1, 1]
+    assert data["is_valid"] is False
