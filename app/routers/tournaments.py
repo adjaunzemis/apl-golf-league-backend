@@ -22,6 +22,7 @@ from app.models.tournament import (
     TournamentStatistics,
     TournamentTeam,
     TournamentTeamHandicapData,
+    TournamentTeamRound,
     TournamentTeamScorecard,
 )
 from app.models.user import User
@@ -200,6 +201,21 @@ def read_team_scorecard(
     """A blank scorecard for the team: its rounds, tees, playing handicaps
     and strokes per hole."""
     return tournaments_service.get_team_scorecard(session, tournament_id, team_id)
+
+
+@router.get(
+    "/{tournament_id}/teams/{team_id}/team-rounds",
+    response_model=list[TournamentTeamRound],
+)
+def read_team_rounds(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    tournament_id: int,
+    team_id: int,
+):
+    """The team's score on each hole of each track, from its posted rounds,
+    under the tournament's format."""
+    return tournaments_service.get_team_rounds(session, tournament_id, team_id)
 
 
 @router.post("/{tournament_id}/rounds/preview", response_model=TournamentPreview)
