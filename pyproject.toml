@@ -22,7 +22,7 @@ dependencies = [
     "python-multipart>=0.0.31,<1.0.0",
     "rapidfuzz>=3.14.3",
     "sqlalchemy==2.1.10",
-    "sqlmodel==0.0.50",
+    "sqlmodel==0.0.51",
     "uvicorn>=0.15.0,<1.0.0",
     "psycopg[binary]>=3.3,<4",
     "pyjwt>=2.10.0,<3.0.0",
