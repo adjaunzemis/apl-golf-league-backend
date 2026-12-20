@@ -16,12 +16,9 @@ from app.models.match import (
     MatchRead,
     MatchScorecard,
     MatchUpdate,
-    MatchValidationRequest,
-    MatchValidationResponse,
 )
 from app.models.user import User
 from app.services import matches as matches_service
-from app.services import scoring as scoring_service
 from app.utilities.dates import utc_now
 
 router = APIRouter(prefix="/matches", tags=["Matches"])
@@ -147,8 +144,3 @@ def preview_match(
 ):
     """What posting these rounds would give, without saving them."""
     return matches_service.preview_match(session, match_id, match_input)
-
-
-@router.post("/validate/", response_model=MatchValidationResponse)
-def validate_match(*, match: MatchValidationRequest):
-    return scoring_service.validate_match(match)

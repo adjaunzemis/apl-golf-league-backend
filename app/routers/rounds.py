@@ -14,15 +14,10 @@ from app.models.round import (
     RoundRead,
     RoundReadWithData,
     RoundResults,
-    RoundSubmissionRequest,
-    RoundSubmissionResponse,
     RoundUpdate,
-    RoundValidationRequest,
-    RoundValidationResponse,
 )
 from app.models.user import User
 from app.services import rounds as rounds_service
-from app.services import scoring as scoring_service
 
 router = APIRouter(prefix="/rounds", tags=["Rounds"])
 
@@ -121,21 +116,6 @@ def delete_hole_result(
     hole_result_id: int,
 ) -> None:
     rounds_service.delete_hole_result(session, hole_result_id)
-
-
-@router.post("/validate/", response_model=RoundValidationResponse)
-def validate_round(*, round: RoundValidationRequest):
-    return scoring_service.validate_round(round)
-
-
-@router.post("/submit/", response_model=RoundSubmissionResponse)
-def submit_round(
-    *,
-    session: Session = Depends(get_sql_db_session),
-    current_user: User = Depends(get_current_active_user),
-    round: RoundSubmissionRequest,
-):
-    return rounds_service.submit_round(session, round)
 
 
 @router.patch("/golfer/", response_model=RoundReadWithData)
