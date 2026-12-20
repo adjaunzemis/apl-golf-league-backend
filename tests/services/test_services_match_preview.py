@@ -3,7 +3,6 @@
 from datetime import datetime, timezone
 
 import pytest
-from loguru import logger
 from sqlmodel import Session, select
 
 from app.exceptions import NotFoundError, ValidationError
@@ -118,20 +117,14 @@ def test_preview_one_team(league: League, open_match: Match, session: Session):
     assert len(preview.rounds) == 1
 
 
-def test_preview_uses_computed_playing_handicap_without_logging(
+def test_preview_uses_computed_playing_handicap(
     league: League, open_match: Match, session: Session
 ):
-    data = match_input(session, league, open_match)
-    data.rounds[0].golfer_playing_handicap = 12
-    messages: list[str] = []
-    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
-    try:
-        preview = matches_service.preview_match(session, open_match.id, data)
-    finally:
-        logger.remove(handler_id)
+    preview = matches_service.preview_match(
+        session, open_match.id, match_input(session, league, open_match)
+    )
 
-    assert preview.rounds[0].playing_handicap == 4
-    assert not any("playing handicap" in m for m in messages)
+    assert [r.playing_handicap for r in preview.rounds] == [4, 4]
 
 
 def test_preview_other_match(league: League, open_match: Match, session: Session):
@@ -276,8 +269,6 @@ def test_scorecard_not_found(
 
 def preview_input(session: Session, league: League, open_match: Match):
     data = match_input(session, league, open_match)
-    for round_input in data.rounds:
-        round_input.golfer_playing_handicap = None
     return MatchPreviewInput(
         home_team_id=league.home_team_id,
         away_team_id=league.away_team_id,
@@ -353,24 +344,6 @@ def test_preview_rounds_rejected(league: League, open_match: Match, session: Ses
         )
 
 
-def test_post_rounds_without_submitted_playing_handicap(
-    league: League, open_match: Match, session: Session
-):
-    data = match_input(session, league, open_match)
-    for round_input in data.rounds:
-        round_input.golfer_playing_handicap = None
-    messages: list[str] = []
-    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
-    try:
-        result = matches_service.post_rounds(session, data)
-    finally:
-        logger.remove(handler_id)
-
-    assert {r.golfer_playing_handicap for r in result.rounds} == {4}
-    # Nothing was sent, so there's nothing to compare: no mismatch logged
-    assert not any("playing handicap" in m for m in messages)
-
-
 def test_post_rounds_without_any_playing_handicap(
     league: League, open_match: Match, session: Session
 ):
@@ -379,14 +352,6 @@ def test_post_rounds_without_any_playing_handicap(
     session.add(golfer)
     session.commit()
     data = match_input(session, league, open_match)
-    data.rounds[1].golfer_playing_handicap = None
-    messages: list[str] = []
-    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
-    try:
-        with pytest.raises(
-            ValidationError, match="Cannot score the round for Away Golfer"
-        ):
-            matches_service.post_rounds(session, data)
-    finally:
-        logger.remove(handler_id)
-    assert not any("keeping the submitted" in m for m in messages)
+
+    with pytest.raises(ValidationError, match="Cannot score the round for Away Golfer"):
+        matches_service.post_rounds(session, data)

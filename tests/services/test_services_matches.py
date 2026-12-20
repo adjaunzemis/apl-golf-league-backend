@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 
 import pytest
-from loguru import logger
 from sqlmodel import Session, select
 
 from app.exceptions import ConflictError, NotFoundError, ValidationError
@@ -54,7 +53,6 @@ def match_input(
         return RoundInput(
             team_id=team_id,
             golfer_ids=[golfer_id],
-            golfer_playing_handicap=4,
             course_id=league.course_id,
             track_id=league.track_id,
             tee_id=league.mens_tee_id,
@@ -271,7 +269,6 @@ def test_post_rounds_scores_with_handicap_system_for_date_played(
     data.date_played = datetime(year, 6, 20, tzinfo=timezone.utc)
     # The most strokes allowed (2 x par + 1 stroke) is over both systems' caps
     for round_input in data.rounds:
-        round_input.golfer_playing_handicap = 2
         for hole_input in round_input.holes:
             hole_input.gross_score = 2 * session.get(Hole, hole_input.hole_id).par + 1
 
@@ -379,20 +376,12 @@ def test_post_rounds_leaves_points_empty_without_rounds_for_both_teams(
 def test_post_rounds_computes_playing_handicaps(
     league: League, open_match: Match, session: Session
 ):
-    data = match_input(session, league, open_match)
-    data.rounds[0].golfer_playing_handicap = 9  # computed from the index: 4
-    messages: list[str] = []
-    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
-    try:
-        result = matches_service.post_rounds(session, data)
-    finally:
-        logger.remove(handler_id)
+    # Computed from each golfer's index on the tee: 4
+    result = matches_service.post_rounds(
+        session, match_input(session, league, open_match)
+    )
 
     assert {r.golfer_playing_handicap for r in result.rounds} == {4}
-    assert any(
-        "submitted playing handicap 9 for 'Home Golfer' differs from computed 4" in m
-        for m in messages
-    )
     session.rollback()
     links = session.exec(
         select(RoundGolferLink).where(
@@ -404,20 +393,31 @@ def test_post_rounds_computes_playing_handicaps(
     assert {link.playing_handicap for link in links} == {4}
 
 
-def test_post_rounds_keeps_submitted_playing_handicap_without_index(
+def test_post_rounds_rejects_a_golfer_without_index(
     league: League, open_match: Match, session: Session
 ):
     golfer = session.get(Golfer, league.away_golfer_id)
     golfer.handicap_index = None
     session.add(golfer)
     session.commit()
+
+    with pytest.raises(
+        ValidationError,
+        match="Cannot score the round for Away Golfer: no established handicap index",
+    ):
+        matches_service.post_rounds(session, match_input(session, league, open_match))
+    session.rollback()
+    assert round_links(session, open_match.id) == []
+
+
+def test_post_rounds_rejects_a_round_for_two_golfers(
+    league: League, open_match: Match, session: Session
+):
     data = match_input(session, league, open_match)
-    data.rounds[1].golfer_playing_handicap = 6
+    data.rounds[0].golfer_ids.append(league.away_golfer_id)
 
-    result = matches_service.post_rounds(session, data)
-
-    away_round = next(r for r in result.rounds if r.team_id == league.away_team_id)
-    assert away_round.golfer_playing_handicap == 6
+    with pytest.raises(ValidationError, match="A flight match round is for one golfer"):
+        matches_service.post_rounds(session, data)
 
 
 # --- Results in the read model (#435) -------------------------------------------

@@ -49,7 +49,6 @@ def team_rounds(league: League, session: Session) -> dict[str, int]:
             RoundInput(
                 team_id=league.tournament_team_id,
                 golfer_ids=[golfer.id],
-                golfer_playing_handicap=playing_handicap,
                 course_id=league.course_id,
                 track_id=league.track_id,
                 tee_id=league.mens_tee_id,

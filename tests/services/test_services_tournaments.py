@@ -30,7 +30,6 @@ def rounds_input(
     round_input = {
         "team_id": league.tournament_team_id,
         "golfer_ids": [league.tournament_golfer_id],
-        "golfer_playing_handicap": 5,
         "course_id": league.course_id,
         "track_id": league.track_id,
         "tee_id": league.mens_tee_id,
@@ -439,24 +438,13 @@ def posted_playing_handicaps(session: Session, round_id: int) -> set[int]:
 
 def test_post_rounds_computes_playing_handicap(league: League, session: Session):
     set_playing_handicap(session, league.mens_tee_id, league.tournament_golfer_id, 6)
-    data = rounds_input(session, league, golfer_playing_handicap=11)
-    messages: list[str] = []
-    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
-    try:
-        (summary,) = tournaments_service.post_rounds(session, data)
-    finally:
-        logger.remove(handler_id)
+    (summary,) = tournaments_service.post_rounds(session, rounds_input(session, league))
 
     assert posted_playing_handicaps(session, summary.round_id) == {6}
-    assert any(
-        "submitted playing handicap 11 for Tournament Golfer differs from computed 6"
-        in m
-        for m in messages
-    )
 
 
 def test_post_rounds_without_index_plays_scratch(league: League, session: Session):
-    data = rounds_input(session, league, golfer_playing_handicap=None)
+    data = rounds_input(session, league)
 
     (summary,) = tournaments_service.post_rounds(session, data)
 

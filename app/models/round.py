@@ -185,9 +185,6 @@ class HoleResultInput(APLGLBaseModel):
 class RoundInput(APLGLBaseModel):
     team_id: int
     golfer_ids: list[int]
-    # Ignored when the server can compute it (#433, #436); remove once clients
-    # stop sending it (#438)
-    golfer_playing_handicap: int | None = None
     # A playing handicap the tournament scorer sets by hand, used in place of
     # the computed one. Tournament rounds only (#436)
     playing_handicap_override: int | None = None
