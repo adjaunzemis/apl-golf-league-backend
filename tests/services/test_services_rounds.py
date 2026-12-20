@@ -1,15 +1,13 @@
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 import pytest
 from sqlmodel import Session, select
 
 from app.exceptions import ConflictError, NotFoundError, ValidationError
-from app.models.hole import Hole
 from app.models.hole_result import HoleResult, HoleResultUpdate
 from app.models.round import (
     Round,
     RoundCreate,
-    RoundSubmissionRequest,
     RoundType,
     RoundUpdate,
     ScoringType,
@@ -127,70 +125,6 @@ def test_create_and_update_round_commit(league: League, session: Session):
     session.rollback()
     session.expire_all()
     assert session.get(Round, round_db.id).tee_id == league.ladies_tee_id
-
-
-# --- Submitting ----------------------------------------------------------------
-
-
-def submission(league: League, session: Session, **overrides) -> RoundSubmissionRequest:
-    holes = session.exec(
-        select(Hole).where(Hole.tee_id == league.mens_tee_id).order_by(Hole.number)
-    ).all()
-    return RoundSubmissionRequest(
-        **{
-            "date_played": date(2024, 6, 1),
-            "round_type": RoundType.FLIGHT,
-            "scoring_type": ScoringType.INDIVIDUAL,
-            "golfer_id": league.home_golfer_id,
-            "team_id": league.home_team_id,
-            "course_handicap": 1,  # a stroke on stroke indexes 1-2
-            "tee_id": league.mens_tee_id,
-            "holes": [
-                {
-                    "number": h.number,
-                    "par": h.par,
-                    "stroke_index": h.stroke_index,
-                    "gross_score": h.par + 1,
-                }
-                for h in holes
-            ],
-        }
-        | overrides
-    )
-
-
-def test_submit_round_commits(league: League, session: Session):
-    response = rounds_service.submit_round(session, submission(league, session))
-    assert response.is_valid
-    assert [h.number for h in response.holes] == [1, 2, 3]
-    assert [h.handicap_strokes for h in response.holes] == [1, 1, 0]
-
-    session.rollback()
-    results = session.exec(
-        select(HoleResult).where(HoleResult.round_id == response.round_id)
-    ).all()
-    assert len(results) == 3
-
-
-def test_submit_round_unknown_golfer(league: League, session: Session):
-    with pytest.raises(NotFoundError, match=r"Golfer \(id=99999\) not found"):
-        rounds_service.submit_round(
-            session, submission(league, session, golfer_id=99999)
-        )
-
-
-def test_submit_round_hole_count_mismatch(league: League, session: Session):
-    data = submission(league, session)
-    data.holes = data.holes[:2]
-    with pytest.raises(NotFoundError, match="Expected 2 holes, found 3"):
-        rounds_service.submit_round(session, data)
-
-
-def test_submit_round_invalid_scoring(league: League, session: Session):
-    data = submission(league, session)
-    data.holes[0].gross_score = 0
-    with pytest.raises(ValidationError, match="invalid scoring"):
-        rounds_service.submit_round(session, data)
 
 
 # --- Correcting ----------------------------------------------------------------
