@@ -392,54 +392,6 @@ def get_qualifying_score(session: Session, qualifying_score_id: int) -> Qualifyi
     return qualifying_score_db
 
 
-def create_qualifying_score(
-    session: Session,
-    qualifying_score: QualifyingScoreCreate,
-    use_legacy_handicapping: bool = False,
-) -> QualifyingScore:
-    """Saves the score and, once the golfer has more than one, sets their
-    handicap index from their qualifying scores. Both are committed together.
-
-    The client's score differential is stored as given. Clients should move to
-    create_qualifying_round, which computes it (#437); a differential that
-    differs from the one computed from the adjusted score is logged.
-    """
-    golfer_db = db_golfers.get_by_id(session, qualifying_score.golfer_id)
-    if not golfer_db:
-        raise NotFoundError("Qualifying score data invalid, no such golfer")
-    _log_differential_mismatch(qualifying_score, golfer_db)
-    (qualifying_score_db,) = _save_qualifying_scores(
-        session,
-        golfer_db,
-        [qualifying_score],
-        APLLegacyHandicapSystem() if use_legacy_handicapping else APLHandicapSystem(),
-    )
-    return qualifying_score_db
-
-
-def _log_differential_mismatch(
-    qualifying_score: QualifyingScoreCreate, golfer: Golfer
-) -> None:
-    if qualifying_score.type != QualifyingScoreType.QUALIFYING_ROUND or None in (
-        qualifying_score.tee_rating,
-        qualifying_score.tee_slope,
-        qualifying_score.adjusted_gross_score,
-    ):
-        return
-    computed = float(
-        get_handicap_system_for_year(qualifying_score.year).compute_score_differential(
-            rating=qualifying_score.tee_rating,
-            slope=qualifying_score.tee_slope,
-            score=qualifying_score.adjusted_gross_score,
-        )
-    )
-    if round(qualifying_score.score_differential, 1) != computed:
-        logger.warning(
-            f"Qualifying score for {golfer.name}: submitted differential "
-            f"{qualifying_score.score_differential} differs from computed {computed}"
-        )
-
-
 def _save_qualifying_scores(
     session: Session,
     golfer: Golfer,

@@ -158,7 +158,7 @@ A golfer without a league index posts qualifying scores. Once there are two or m
 - **Qualifying round** (`POST /handicaps/qualifying-score/round`, `preview_qualifying_round`): 9 holes with par and gross score, the tee's 9-hole rating and slope. Each hole counts at most `par + 5` (`compute_qualifying_hole_maximum_score`). The differential is computed from the adjusted total, as above, rounded to the tenth. `POST /handicaps/qualifying-score/preview` returns the same values without saving.
 - **Official handicap index** (`POST /handicaps/qualifying-score/official-index`): stored as two qualifying scores, each with a differential of half the official index, in one commit.
 - **Dates:** the client sends the day played (`YYYY-MM-DD`). It's stored as midnight Eastern (`utilities/dates.league_midnight`), and `year` is that day's year. `date_updated` is the server's time.
-- The old `POST /handicaps/qualifying-score/` still stores a client-computed differential; one that differs from the server's is logged. It's removed in #438.
+- The old `POST /handicaps/qualifying-score/`, which stored a client-computed differential, was removed in #438.
 
 ## Decisions
 
