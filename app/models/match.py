@@ -137,10 +137,6 @@ class MatchInput(APLGLBaseModel):
     flight_id: int
     week: int
     date_played: datetime
-    # Ignored: the server computes the match points (#434). Remove once clients
-    # stop sending them (#438)
-    home_score: float | None = None
-    away_score: float | None = None
     rounds: list[RoundInput]
 
 
