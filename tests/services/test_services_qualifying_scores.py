@@ -13,7 +13,6 @@ from app.models.qualifying_score import (
     QualifyingHoleInput,
     QualifyingRoundInput,
     QualifyingScore,
-    QualifyingScoreCreate,
     QualifyingScoreType,
 )
 from app.models.tee import TeeGender
@@ -203,26 +202,3 @@ def test_official_index_unknown_golfer(session: Session):
             ),
         )
     assert session.exec(select(QualifyingScore)).all() == []
-
-
-@pytest.mark.parametrize("submitted, logged", [(9.66, False), (12.0, True)])
-def test_old_shape_logs_differential_mismatch(
-    golfer: Golfer, session: Session, log_messages, submitted, logged
-):
-    score = handicaps_service.create_qualifying_score(
-        session,
-        QualifyingScoreCreate(
-            golfer_id=golfer.id,
-            year=2026,
-            type=QualifyingScoreType.QUALIFYING_ROUND,
-            score_differential=submitted,
-            date_updated=datetime(2026, 7, 1, tzinfo=timezone.utc),
-            tee_rating=35.4,
-            tee_slope=124,
-            adjusted_gross_score=46,
-        ),
-    )
-
-    assert score.score_differential == submitted  # stored as given, for now
-    mismatches = [m for m in log_messages if "differs from computed 9.7" in m]
-    assert bool(mismatches) == logged

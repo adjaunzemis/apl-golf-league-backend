@@ -25,7 +25,6 @@ from app.models.qualifying_score import (
     OfficialHandicapIndexInput,
     QualifyingRoundInput,
     QualifyingRoundPreview,
-    QualifyingScoreCreate,
     QualifyingScoreRead,
 )
 from app.models.round import RoundSummary
@@ -125,24 +124,6 @@ def read_qualifying_scores(
         )
         for qualifying_score_db, golfer_db in qualifying_score_data
     ]
-
-
-@router.post(
-    "/qualifying-score/",
-    status_code=status.HTTP_201_CREATED,
-    response_model=QualifyingScoreRead,
-)
-def create_qualifying_score(
-    *,
-    session: Session = Depends(get_sql_db_session),
-    current_user: User = Depends(get_current_active_user),
-    qualifying_score: QualifyingScoreCreate,
-    use_legacy_handicapping: bool = False,
-):
-    _require_admin(current_user)
-    return handicaps_service.create_qualifying_score(
-        session, qualifying_score, use_legacy_handicapping=use_legacy_handicapping
-    )
 
 
 def _require_admin(user: User) -> None:
