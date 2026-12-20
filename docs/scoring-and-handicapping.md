@@ -91,6 +91,8 @@ A flight match is two golfers a side over 9 holes (`services/scoring.validate_ma
 
 **Match winner:** the team with more points. Equal points is a tie, and ties are allowed. Match responses (`MatchData`) carry the hole results, the winner and the winner's team id (#435). The frontend's scorecard still computes its own (the team with the lower sum of individual net scores), which the golden fixtures show agrees in practice, until adjaunzemis/apl-golf-league-frontend#360.
 
+**Posting (`POST /matches/rounds`)** computes the points from the rounds; the request has no points (#438). Rounds that can't be scored as a match (a team without rounds, or rounds with different numbers of holes) are saved and the match keeps its stored points (D10). A forfeit's points (7–0) are set with `PATCH /matches/{id}` until #469 records forfeits.
+
 Flight standings add up the stored match points (`home_score`, `away_score`).
 
 ## Tournament scoring
@@ -173,3 +175,4 @@ Recorded in #431 on 2026-12-13. The match winner is the team with more points, a
 | D7 | Rounds are scored with the handicap system for the year played |
 | D8 | No established index: unchanged for now (#153) |
 | D9 | No stored results are changed until the audit (#432) is reviewed |
+| D10 | Match rounds that can't be scored as a match keep the stored match points (e.g. a forfeit), until #469 |

@@ -67,8 +67,6 @@ def match_input(
             "flight_id": league.flight_id,
             "week": match.week,
             "date_played": datetime(2024, 6, 20, tzinfo=timezone.utc),
-            "home_score": 7.0,
-            "away_score": 4.0,
             "rounds": [
                 round_input(league.home_team_id, league.home_golfer_id),
                 round_input(league.away_team_id, league.away_golfer_id),
@@ -157,8 +155,7 @@ def test_post_rounds_commits(league: League, open_match: Match, session: Session
     data = matches_service.post_rounds(
         session, match_input(session, league, open_match)
     )
-    # Computed from the rounds, all holes and the total tied; the submitted
-    # 7.0 - 4.0 is ignored (#434)
+    # Computed from the rounds: all holes and the total tied
     assert (data.home_score, data.away_score) == (2.5, 2.5)
     session.rollback()
     assert len(round_links(session, open_match.id)) == 2
@@ -305,7 +302,7 @@ def set_gross_scores(session: Session, round_input: RoundInput, by_number: dict)
 def test_post_rounds_computes_points_from_scores(
     league: League, open_match: Match, session: Session
 ):
-    data = match_input(session, league, open_match, home_score=None, away_score=None)
+    data = match_input(session, league, open_match)
     home_round, away_round = data.rounds
     # Equal handicaps, so no team strokes. Holes: home, tie, home. Total net
     # 10 vs 12: home.
@@ -318,40 +315,6 @@ def test_post_rounds_computes_points_from_scores(
     session.rollback()
     match = session.get(Match, open_match.id)
     assert (match.home_score, match.away_score) == (4.5, 0.5)
-
-
-def test_post_rounds_logs_submitted_points_that_differ(
-    league: League, open_match: Match, session: Session
-):
-    messages: list[str] = []
-    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
-    try:
-        result = matches_service.post_rounds(
-            session, match_input(session, league, open_match)
-        )
-    finally:
-        logger.remove(handler_id)
-
-    assert (result.home_score, result.away_score) == (2.5, 2.5)
-    assert any(
-        "submitted points 7.0-4.0 differ from computed 2.5-2.5" in m for m in messages
-    )
-
-
-def test_post_rounds_does_not_log_matching_submitted_points(
-    league: League, open_match: Match, session: Session
-):
-    messages: list[str] = []
-    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
-    try:
-        matches_service.post_rounds(
-            session,
-            match_input(session, league, open_match, home_score=2.5, away_score=2.5),
-        )
-    finally:
-        logger.remove(handler_id)
-
-    assert not any("differ from computed" in m for m in messages)
 
 
 @pytest.mark.parametrize(
@@ -382,27 +345,35 @@ def test_post_rounds_rejects_scores_out_of_range(
     assert session.get(Match, open_match.id).home_score is None
 
 
-def test_post_rounds_keeps_submitted_points_without_rounds_for_both_teams(
+def test_post_rounds_keeps_stored_points_without_rounds_for_both_teams(
     league: League, open_match: Match, session: Session
 ):
+    # A forfeit's points, set by hand (D10, until #469)
+    matches_service.update_match(
+        session, open_match.id, MatchUpdate(home_score=7.0, away_score=0.0)
+    )
     data = match_input(session, league, open_match)
     data.rounds = data.rounds[:1]  # only the home team's round
 
     result = matches_service.post_rounds(session, data)
 
-    assert (result.home_score, result.away_score) == (7.0, 4.0)
+    assert (result.home_score, result.away_score) == (7.0, 0.0)
+    session.rollback()
+    assert len(round_links(session, open_match.id)) == 1
+    assert session.get(Match, open_match.id).home_score == 7.0
 
 
-def test_post_rounds_needs_points_without_rounds_for_both_teams(
+def test_post_rounds_leaves_points_empty_without_rounds_for_both_teams(
     league: League, open_match: Match, session: Session
 ):
-    data = match_input(session, league, open_match, home_score=None, away_score=None)
+    data = match_input(session, league, open_match)
     data.rounds = data.rounds[:1]
 
-    with pytest.raises(ValidationError, match="Cannot compute match points"):
-        matches_service.post_rounds(session, data)
+    result = matches_service.post_rounds(session, data)
+
+    assert (result.home_score, result.away_score) == (None, None)
     session.rollback()
-    assert round_links(session, open_match.id) == []
+    assert len(round_links(session, open_match.id)) == 1
 
 
 def test_post_rounds_computes_playing_handicaps(
