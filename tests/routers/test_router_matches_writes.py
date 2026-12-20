@@ -310,7 +310,7 @@ def test_match_not_found_detail(client_admin: TestClient, method: str):
 def test_post_match_rounds_scores_holes(league, open_match, session, client_admin):
     payload = match_rounds_payload(session, league, open_match)
     set_playing_handicap(session, league.mens_tee_id, league.home_golfer_id, 3)
-    payload["rounds"][0]["golfer_playing_handicap"] = 3  # a stroke on holes 1-3
+    # Computed: playing handicap 3, a stroke on holes 1-3
     # The most strokes allowed, 2 x par + 1 stroke, is over the adjusted cap
     payload["rounds"][0]["holes"] = [
         {

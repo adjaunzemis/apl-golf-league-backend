@@ -44,7 +44,7 @@ A golfer's handicap for a round on a tee:
 - `index` is the golfer's 9-hole handicap index; `rating`, `slope` and `par` are the 9-hole tee's.
 - **Rounding (D2):** round half up, `floor(x + 0.5)`, as JavaScript's `Math.round` does, so 8.5 → 9 and −2.5 → −2. This matches every stored round. Python's `round` (half to even) must not be used.
 - **Which index (D3):** the weekly snapshot for the week the round was played. The league updates indexes every Sunday at midnight, and every match in a week uses the same index. **For now** the backend uses the golfer's stored index, as the frontend always has, which is the same when scores are posted in the week they were played. `services/handicaps.handicap_index_for_round` is the only place that picks the index, so the snapshot rule replaces it when the weekly update is reworked.
-- **No index (D8):** treated as scratch (0) where that happens today; see #153.
+- **No index (D8):** unchanged for now; see #153. A tournament round plays as scratch (0). A flight match round can't be posted (400), as before: clients no longer send a playing handicap of their own (#438), and the preview shows no handicap for that golfer.
 - Tournaments apply an allowance on top; see [Tournament handicaps](#tournament-handicaps).
 
 Example: index 8.4 on a tee with slope 125, rating 35.5 and par 36: 8.4 × 125/113 − 0.5 = 8.79, so 9.
@@ -121,7 +121,7 @@ The admin report `GET /tournaments/handicaps/{id}` (`compile_tournament_handicap
 - Front and back are the playing handicaps on the primary and secondary tees of the golfer's division (by id), as stored on the rounds (D4 below); the tournament course handicap is their sum. The allowance is 0.7 for a shamble and 1.0 otherwise.
 - A scramble team's handicap is the sum of its per-tee team handicaps on the first golfer's division tees, as on the scorecard.
 - Scramble team handicap (USGA recommendation): the golfers' handicaps sorted from lowest, weighted 25%, 20%, 15% and 10%, rounded half up (D2). A team of 2 counts each golfer twice, and a team of 3 counts the middle golfer twice. A round has at most 4 golfers.
-- **Stored on rounds (D4):** each tournament round is 9 holes on one tee, so its playing handicap is per tee: `round_half_up(allowance × course handicap on that tee)`. For a scramble, the team round's playing handicap is the weighting above, applied to the golfers' per-tee playing handicaps. A golfer without an index plays as scratch (0). Posting computes this (`tournament_playing_handicap`); a submitted value that differs is logged and ignored. The tournament scorer can set a round's handicap by hand with `playing_handicap_override`, which is used and logged (flight matches reject it). The admin report shows the same per-tee values.
+- **Stored on rounds (D4):** each tournament round is 9 holes on one tee, so its playing handicap is per tee: `round_half_up(allowance × course handicap on that tee)`. For a scramble, the team round's playing handicap is the weighting above, applied to the golfers' per-tee playing handicaps. A golfer without an index plays as scratch (0). Posting computes this (`tournament_playing_handicap`); the request carries no playing handicap (#438). The tournament scorer can set a round's handicap by hand with `playing_handicap_override`, which is used and logged (flight matches reject it). The admin report shows the same per-tee values.
 
 ## Score differential
 

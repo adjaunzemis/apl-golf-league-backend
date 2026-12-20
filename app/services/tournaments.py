@@ -208,7 +208,6 @@ def _score_round(
         db_courses.get_holes_by_tee_id(session, tee_db.id),
         date_played,
     )
-    submitted = round_input.golfer_playing_handicap
     if round_input.playing_handicap_override is not None:
         if log:
             logger.info(
@@ -217,12 +216,6 @@ def _score_round(
                 f"(computed {playing_handicap})"
             )
         playing_handicap = round_input.playing_handicap_override
-    elif log and submitted is not None and submitted != playing_handicap:
-        logger.warning(
-            f"Tournament (id={tournament_db.id}): submitted playing handicap "
-            f"{submitted} for {_names(golfers_db)} differs from computed "
-            f"{playing_handicap}; saving computed"
-        )
 
     holes_db = []
     for hole_result_input in round_input.holes:

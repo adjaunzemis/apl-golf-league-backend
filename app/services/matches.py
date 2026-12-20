@@ -188,13 +188,13 @@ def _score_rounds(
     rounds: list[RoundInput],
     *,
     match_id: int | None = None,
-    log: bool = True,
 ) -> list[_ScoredRound]:
     """Looks up each round's records, computes its playing handicap and scores
     its holes. Writes nothing. Raises NotFoundError for a missing record and
-    ValidationError for a team that isn't one of the two playing; invalid hole
-    scores, and a missing playing handicap, are reported in each round, not
-    raised. A round without a playing handicap is scored with no strokes."""
+    ValidationError for a round that isn't for one golfer, or a team that isn't
+    one of the two playing; invalid hole scores, and a golfer without an
+    established index, are reported in each round, not raised. A round without
+    a playing handicap is scored with no strokes."""
     scored_rounds = []
     for round_input in rounds:
         golfers_db = []
@@ -203,6 +203,8 @@ def _score_rounds(
             if not golfer_db:
                 raise NotFoundError(f"Golfer (id={golfer_id}) not found")
             golfers_db.append(golfer_db)
+        if len(golfers_db) != 1:
+            raise ValidationError("A flight match round is for one golfer")
 
         team_db = db_teams.get_by_id(session, round_input.team_id)
         if not team_db:
@@ -218,13 +220,7 @@ def _score_rounds(
         if not tee_db:
             raise NotFoundError(f"Tee (id={round_input.tee_id}) not found")
         playing_handicap = _playing_handicap(
-            session,
-            match_id,
-            date_played,
-            round_input,
-            golfers_db,
-            tee_db,
-            log=log,
+            session, date_played, golfers_db[0], tee_db
         )
 
         holes_db = []
@@ -307,8 +303,7 @@ def post_rounds(
         if scored_round.playing_handicap is None:
             names = " and ".join(g.name for g in scored_round.golfers_db)
             raise ValidationError(
-                f"Cannot score the round for {names}: no handicap index and no "
-                "playing handicap given"
+                f"Cannot score the round for {names}: no established handicap index"
             )
         if not scored_round.scored.is_valid:
             raise ValidationError(
@@ -425,42 +420,14 @@ def _match_points(
 
 
 def _playing_handicap(
-    session: Session,
-    match_id: int | None,
-    date_played: datetime,
-    round_input: RoundInput,
-    golfers_db: list[Golfer],
-    tee_db: Tee,
-    *,
-    log: bool = True,
+    session: Session, date_played: datetime, golfer_db: Golfer, tee_db: Tee
 ) -> int | None:
-    """The playing handicap for a round (#433): computed from the golfer's
-    handicap index and the tee. The submitted one (which may be None) is kept
-    only if it can't be computed: a round for more than one golfer, or no
-    established index."""
-    submitted = round_input.golfer_playing_handicap
-    if len(golfers_db) != 1:
-        return submitted
+    """The playing handicap for a round (#433), computed from the golfer's
+    handicap index and the tee. None without an established index (D8)."""
     holes = db_courses.get_holes_by_tee_id(session, tee_db.id)
-    computed = handicaps_service.playing_handicap_on_tee(
-        golfers_db[0], tee_db, holes, date_played
+    return handicaps_service.playing_handicap_on_tee(
+        golfer_db, tee_db, holes, date_played
     )
-    # Only a handicap the client actually sent is compared: the current
-    # frontend sends none (#431)
-    if computed is None:
-        if not log or submitted is None:
-            return submitted
-        logger.warning(
-            f"Match (id={match_id}): '{golfers_db[0].name}' has no handicap "
-            f"index, keeping the submitted playing handicap {submitted}"
-        )
-        return submitted
-    if log and submitted is not None and computed != submitted:
-        logger.warning(
-            f"Match (id={match_id}): submitted playing handicap {submitted} for "
-            f"'{golfers_db[0].name}' differs from computed {computed}; saving computed"
-        )
-    return computed
 
 
 def preview_match(
@@ -484,7 +451,6 @@ def preview_match(
         match_input.date_played,
         match_input.rounds,
         match_id=match_db.id,
-        log=False,
     )
     return _preview(match_db, match_input.date_played, scored_rounds, match_db.id)
 
@@ -503,7 +469,6 @@ def preview_rounds(session: Session, preview_input: MatchPreviewInput) -> MatchP
         preview_input,
         preview_input.date_played,
         preview_input.rounds,
-        log=False,
     )
     return _preview(preview_input, preview_input.date_played, scored_rounds, None)
 
