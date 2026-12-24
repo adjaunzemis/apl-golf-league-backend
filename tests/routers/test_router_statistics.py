@@ -313,3 +313,23 @@ def test_flight_statistics_query_count_is_constant(
         12.0,
         6.0,
     )
+
+
+def test_flight_highlights(league: League, client_unauthorized):
+    response = client_unauthorized.get(
+        f"/flights/{league.flight_id}/highlights", params={"limit": 1}
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body["flight_id"] == league.flight_id
+    (highlight,) = body["highlights"]
+    assert highlight["type"] == "Hole In One"
+    assert highlight["golfer_name"] == "Away Golfer"
+    assert highlight["hole_number"] == 2
+
+
+def test_flight_highlights_rejects_a_bad_limit(league: League, client_unauthorized):
+    response = client_unauthorized.get(
+        f"/flights/{league.flight_id}/highlights", params={"limit": 0}
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

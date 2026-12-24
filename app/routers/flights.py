@@ -16,6 +16,7 @@ from app.models.flight import (
     FlightCreate,
     FlightFreeAgentGolfer,
     FlightGolfer,
+    FlightHighlights,
     FlightInfo,
     FlightRead,
     FlightStandings,
@@ -25,6 +26,7 @@ from app.models.flight import (
 from app.models.match import MatchSummary
 from app.models.team import TeamRead
 from app.models.user import User
+from app.services import flight_highlights as flight_highlights_service
 from app.services import flights as flights_service
 
 router = APIRouter(prefix="/flights", tags=["Flights"])
@@ -177,6 +179,17 @@ def get_statistics(
 ):
     ensure_flight_exists(session, flight_id)
     return flights_service.get_statistics(session, flight_id)
+
+
+@router.get("/{flight_id}/highlights", response_model=FlightHighlights)
+def get_highlights(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    flight_id: int = Path(..., description="Flight identifier"),
+    limit: int = Query(default=10, ge=1, le=100),
+):
+    ensure_flight_exists(session, flight_id)
+    return flight_highlights_service.get_highlights(session, flight_id, limit=limit)
 
 
 class MoveTeamRequest(APLGLBaseModel):
