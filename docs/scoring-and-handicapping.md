@@ -16,7 +16,8 @@ Sources:
 | Strokes per hole | `utilities` handicap systems | `shared/handicap.ts` `computeHandicapStrokes` |
 | Adjusted gross score | `utilities` handicap systems | `qualifying-round-entry` (`par + 5`) |
 | Maximum strokes per hole | `services/scoring.validate_round` | `shared/scorecard/hole-score.ts`; tournaments use 1–15 |
-| Match points | `services/scoring.compute_match_results`, computed when match rounds are posted | `flight-match-create` `computeTeam*Score` |
+| Match points | `services/scoring.compute_match_results`, computed when match rounds are posted; `POST /matches/{id}/preview` | `flight-match-create` `computeTeam*Score` |
+| Default tee for a golfer in a match | `services/matches.get_match_scorecard` (`GET /matches/{id}/scorecard`): the division's primary tee on the track, else its secondary tee, matched by division id | `flight-match-create` `getTeeForDivision` (by division name) |
 | Hole and match winners for display | `services/matches.with_results` (`MatchData.hole_results`, `winner`, `winner_team_id`) | `match-scorecard-score-line` |
 | Tournament team scores | `database/tournaments.py` (standings totals) | `tournament-scorecard-create`, `tournament-scorecard` |
 | Tournament handicaps | `services/tournaments.compile_tournament_handicaps` (admin report only) | `tournament-scorecard-create` (no allowance) |
@@ -85,6 +86,8 @@ A flight match is two golfers a side over 9 holes (`services/scoring.validate_ma
 - total net: 2 to the team with the lower total of its hole team nets, or 1 each for a tie.
 
 **Total net (D1)** adds up the team net on each hole, which is the team gross minus the team strokes. It does **not** add up each golfer's own net score. The two usually agree, but they differ when a nine's stroke indexes aren't all odd or all even, or when a doubled handicap is larger than 18.
+
+**Live totals and blank cards (#434):** `POST /matches/{id}/preview` takes the same body as `POST /matches/rounds` and returns what posting it would give, without saving: each round's computed playing handicap, each hole's strokes, net, maximum and validity, the team result on each hole and, once every score is valid, the points and winner. A gross score of 0 is a hole not yet entered. `GET /matches/{id}/scorecard?track_id=` gives a blank card: each team's golfers (substitutes last) with their default tee, playing handicap and strokes on each hole.
 
 **Match winner:** the team with more points. Equal points is a tie, and ties are allowed. Match responses (`MatchData`) carry the hole results, the winner and the winner's team id (#435). The frontend's scorecard still computes its own (the team with the lower sum of individual net scores), which the golden fixtures show agrees in practice, until adjaunzemis/apl-golf-league-frontend#360.
 

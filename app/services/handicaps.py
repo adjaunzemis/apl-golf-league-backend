@@ -475,6 +475,50 @@ def playing_handicap_on_tee(
     )
 
 
+def golfer_playing_info(
+    golfer: Golfer,
+    tee: Tee,
+    holes: list[Hole],
+    date_played: datetime,
+    allowance: float = 1.0,
+) -> GolferPlayingHandicap:
+    """The golfer's index and playing handicap on the tee, with handicap
+    strokes and maximum strokes on each hole (in the order given). Without an
+    index, the golfer gets no strokes."""
+    handicap_system = get_handicap_system_for_year(date_played.year)
+    playing_handicap = playing_handicap_on_tee(
+        golfer, tee, holes, date_played, allowance=allowance
+    )
+    hole_info = []
+    for hole in holes:
+        strokes = (
+            handicap_system.compute_hole_handicap_strokes(
+                hole.stroke_index, playing_handicap
+            )
+            if playing_handicap is not None
+            else 0
+        )
+        hole_info.append(
+            HolePlayingInfo(
+                hole_id=hole.id,
+                number=hole.number,
+                par=hole.par,
+                stroke_index=hole.stroke_index,
+                handicap_strokes=strokes,
+                max_strokes=handicap_system.compute_hole_maximum_strokes(
+                    hole.par, strokes
+                ),
+            )
+        )
+    return GolferPlayingHandicap(
+        golfer_id=golfer.id,
+        golfer_name=golfer.name,
+        handicap_index=handicap_index_for_round(golfer, date_played),
+        playing_handicap=playing_handicap,
+        holes=hole_info,
+    )
+
+
 def get_playing_handicaps(
     session: Session,
     tee_id: int,
@@ -506,42 +550,10 @@ def get_playing_handicaps(
             raise NotFoundError(f"Golfer (id={golfer_id}) not found")
         golfers_db.append(golfer_db)
 
-    handicap_system = get_handicap_system_for_year(date_played.year)
-    golfers = []
-    for golfer_db in golfers_db:
-        playing_handicap = playing_handicap_on_tee(
-            golfer_db, tee_db, holes, date_played, allowance=allowance
-        )
-        hole_info = []
-        for hole in holes:
-            strokes = (
-                handicap_system.compute_hole_handicap_strokes(
-                    hole.stroke_index, playing_handicap
-                )
-                if playing_handicap is not None
-                else 0
-            )
-            hole_info.append(
-                HolePlayingInfo(
-                    hole_id=hole.id,
-                    number=hole.number,
-                    par=hole.par,
-                    stroke_index=hole.stroke_index,
-                    handicap_strokes=strokes,
-                    max_strokes=handicap_system.compute_hole_maximum_strokes(
-                        hole.par, strokes
-                    ),
-                )
-            )
-        golfers.append(
-            GolferPlayingHandicap(
-                golfer_id=golfer_db.id,
-                golfer_name=golfer_db.name,
-                handicap_index=handicap_index_for_round(golfer_db, date_played),
-                playing_handicap=playing_handicap,
-                holes=hole_info,
-            )
-        )
+    golfers = [
+        golfer_playing_info(golfer_db, tee_db, holes, date_played, allowance)
+        for golfer_db in golfers_db
+    ]
     return TeePlayingHandicaps(
         tee_id=tee_db.id,
         tee_name=tee_db.name,
