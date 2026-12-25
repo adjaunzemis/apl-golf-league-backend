@@ -30,7 +30,6 @@ from app.models.tournament import (
 from app.services import divisions as divisions_service
 from app.services import rounds as rounds_service
 from app.services.handicaps import get_handicap_index_data
-from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.golfer_statistics import add_round
 from app.utilities.handicap_systems import get_handicap_system_for_year
 
@@ -131,7 +130,7 @@ def post_rounds(
     for a round without golfers or listing one twice, and ConflictError if
     the tournament is locked.
     """
-    ahs = APLHandicapSystem()
+    ahs = get_handicap_system_for_year(tournament_input.date_played.year)
     tournament_db = db_tournaments.get_by_id(session, tournament_input.tournament_id)
     if not tournament_db:
         raise NotFoundError(
