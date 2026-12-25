@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 import pytest
+from loguru import logger
 from sqlmodel import Session, select
 
 from app.exceptions import ConflictError, NotFoundError, ValidationError
@@ -140,7 +141,9 @@ def test_post_rounds_commits(league: League, open_match: Match, session: Session
     data = matches_service.post_rounds(
         session, match_input(session, league, open_match)
     )
-    assert (data.home_score, data.away_score) == (7.0, 4.0)
+    # Computed from the rounds, all holes and the total tied; the submitted
+    # 7.0 - 4.0 is ignored (#434)
+    assert (data.home_score, data.away_score) == (2.5, 2.5)
     session.rollback()
     assert len(round_links(session, open_match.id)) == 2
 
@@ -223,7 +226,7 @@ def test_post_rounds_locked_flight(league: League, open_match: Match, session: S
     data = matches_service.post_rounds(
         session, match_input(session, league, open_match), allow_locked_flight=True
     )
-    assert data.home_score == 7.0
+    assert data.home_score == 2.5
 
 
 def test_post_rounds_already_submitted(league: League, session: Session):
@@ -251,10 +254,11 @@ def test_post_rounds_scores_with_handicap_system_for_date_played(
 ):
     data = match_input(session, league, open_match)
     data.date_played = datetime(year, 6, 20, tzinfo=timezone.utc)
+    # The most strokes allowed (2 x par + 1 stroke) is over both systems' caps
     for round_input in data.rounds:
         round_input.golfer_playing_handicap = 2
         for hole_input in round_input.holes:
-            hole_input.gross_score = 9
+            hole_input.gross_score = 2 * session.get(Hole, hole_input.hole_id).par + 1
 
     matches_service.post_rounds(session, data)
 
@@ -269,7 +273,115 @@ def test_post_rounds_scores_with_handicap_system_for_date_played(
             ahs.compute_hole_adjusted_gross_score(
                 par=hole_result.hole.par,
                 stroke_index=hole_result.hole.stroke_index,
-                score=9,
+                score=hole_result.gross_score,
                 course_handicap=2,
             )
         )
+
+
+def set_gross_scores(session: Session, round_input: RoundInput, by_number: dict):
+    for hole_input in round_input.holes:
+        hole_input.gross_score = by_number[session.get(Hole, hole_input.hole_id).number]
+
+
+def test_post_rounds_computes_points_from_scores(
+    league: League, open_match: Match, session: Session
+):
+    data = match_input(session, league, open_match, home_score=None, away_score=None)
+    home_round, away_round = data.rounds
+    # Equal handicaps, so no team strokes. Holes: home, tie, home. Total net
+    # 10 vs 12: home.
+    set_gross_scores(session, home_round, {1: 3, 2: 3, 3: 4})
+    set_gross_scores(session, away_round, {1: 4, 2: 3, 3: 5})
+
+    result = matches_service.post_rounds(session, data)
+
+    assert (result.home_score, result.away_score) == (4.5, 0.5)
+    session.rollback()
+    match = session.get(Match, open_match.id)
+    assert (match.home_score, match.away_score) == (4.5, 0.5)
+
+
+def test_post_rounds_logs_submitted_points_that_differ(
+    league: League, open_match: Match, session: Session
+):
+    messages: list[str] = []
+    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
+    try:
+        result = matches_service.post_rounds(
+            session, match_input(session, league, open_match)
+        )
+    finally:
+        logger.remove(handler_id)
+
+    assert (result.home_score, result.away_score) == (2.5, 2.5)
+    assert any(
+        "submitted points 7.0-4.0 differ from computed 2.5-2.5" in m for m in messages
+    )
+
+
+def test_post_rounds_does_not_log_matching_submitted_points(
+    league: League, open_match: Match, session: Session
+):
+    messages: list[str] = []
+    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
+    try:
+        matches_service.post_rounds(
+            session,
+            match_input(session, league, open_match, home_score=2.5, away_score=2.5),
+        )
+    finally:
+        logger.remove(handler_id)
+
+    assert not any("differ from computed" in m for m in messages)
+
+
+@pytest.mark.parametrize(
+    "gross_scores, detail",
+    [
+        # Playing handicap 4 gives a stroke on each hole: par 3 allows 1-7
+        ({1: 4, 2: 8, 3: 5}, r"Home Golfer: hole 2 \(8, allowed 1-7\)"),
+        (
+            {1: 0, 2: 3, 3: 12},
+            r"hole 1 \(0, allowed 1-9\), hole 3 \(12, allowed 1-11\)",
+        ),
+    ],
+)
+def test_post_rounds_rejects_scores_out_of_range(
+    league: League,
+    open_match: Match,
+    session: Session,
+    gross_scores: dict,
+    detail: str,
+):
+    data = match_input(session, league, open_match)
+    set_gross_scores(session, data.rounds[0], gross_scores)
+
+    with pytest.raises(ValidationError, match=detail):
+        matches_service.post_rounds(session, data)
+    session.rollback()
+    assert round_links(session, open_match.id) == []
+    assert session.get(Match, open_match.id).home_score is None
+
+
+def test_post_rounds_keeps_submitted_points_without_rounds_for_both_teams(
+    league: League, open_match: Match, session: Session
+):
+    data = match_input(session, league, open_match)
+    data.rounds = data.rounds[:1]  # only the home team's round
+
+    result = matches_service.post_rounds(session, data)
+
+    assert (result.home_score, result.away_score) == (7.0, 4.0)
+
+
+def test_post_rounds_needs_points_without_rounds_for_both_teams(
+    league: League, open_match: Match, session: Session
+):
+    data = match_input(session, league, open_match, home_score=None, away_score=None)
+    data.rounds = data.rounds[:1]
+
+    with pytest.raises(ValidationError, match="Cannot compute match points"):
+        matches_service.post_rounds(session, data)
+    session.rollback()
+    assert round_links(session, open_match.id) == []

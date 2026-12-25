@@ -165,7 +165,9 @@ def test_post_match_rounds(league, open_match, session, client_flight_editor):
     )
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
-    assert (data["home_score"], data["away_score"]) == (7.0, 4.0)
+    # The server computes the points: every hole tied (0.5 each), and the
+    # total net tied (1 each). The submitted 7.0 - 4.0 is ignored (#434)
+    assert (data["home_score"], data["away_score"]) == (2.5, 2.5)
     assert {r["golfer_id"] for r in data["rounds"]} == {
         league.home_golfer_id,
         league.away_golfer_id,
@@ -173,7 +175,7 @@ def test_post_match_rounds(league, open_match, session, client_flight_editor):
 
     session.rollback()  # committed changes survive a rollback
     session.expire_all()
-    assert session.get(Match, open_match.id).home_score == 7.0
+    assert session.get(Match, open_match.id).home_score == 2.5
     links = session.exec(
         select(MatchRoundLink).where(MatchRoundLink.match_id == open_match.id)
     ).all()
@@ -283,8 +285,12 @@ def test_match_not_found_detail(client_admin: TestClient, method: str):
 def test_post_match_rounds_scores_holes(league, open_match, session, client_admin):
     payload = match_rounds_payload(session, league, open_match)
     payload["rounds"][0]["golfer_playing_handicap"] = 3  # a stroke on holes 1-3
+    # The most strokes allowed, 2 x par + 1 stroke, is over the adjusted cap
     payload["rounds"][0]["holes"] = [
-        {"hole_id": h["hole_id"], "gross_score": 9}
+        {
+            "hole_id": h["hole_id"],
+            "gross_score": 2 * session.get(Hole, h["hole_id"]).par + 1,
+        }
         for h in payload["rounds"][0]["holes"]
     ]
     assert post_rounds(client_admin, payload).status_code == status.HTTP_200_OK
@@ -302,9 +308,9 @@ def test_post_match_rounds_scores_holes(league, open_match, session, client_admi
         .where(HoleResult.round_id == link.round_id)
     ).all()
     for result, hole in results:
-        assert result.gross_score == 9
+        assert result.gross_score == 2 * hole.par + 1
         assert result.handicap_strokes == 1
-        assert result.net_score == 8
+        assert result.net_score == 2 * hole.par
         # Net double bogey cap: par + 2 + strokes
         assert result.adjusted_gross_score == hole.par + 3
 
@@ -342,7 +348,7 @@ def test_post_match_rounds_locked_flight_as_admin(
         client_admin, match_rounds_payload(session, league, open_match)
     )
     assert response.status_code == status.HTTP_200_OK
-    assert response.json()["home_score"] == 7.0
+    assert response.json()["home_score"] == 2.5
 
 
 def test_post_match_rounds_team_not_in_match(
@@ -363,3 +369,35 @@ def test_post_match_rounds_team_not_in_match(
 def client(server_error_client) -> TestClient:
     """Like client_admin, but returns server errors as 500 responses."""
     return server_error_client
+
+
+def test_post_match_rounds_without_points(league, open_match, session, client_admin):
+    payload = match_rounds_payload(session, league, open_match)
+    del payload["home_score"], payload["away_score"]
+
+    response = post_rounds(client_admin, payload)
+
+    assert response.status_code == status.HTTP_200_OK
+    assert (response.json()["home_score"], response.json()["away_score"]) == (
+        2.5,
+        2.5,
+    )
+
+
+def test_post_match_rounds_score_out_of_range(
+    league, open_match, session, client_admin
+):
+    payload = match_rounds_payload(session, league, open_match)
+    payload["rounds"][1]["holes"][0]["gross_score"] = 20
+
+    response = post_rounds(client_admin, payload)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json()["detail"].startswith("Invalid scores for Away Golfer: hole")
+    session.rollback()
+    assert (
+        session.exec(
+            select(MatchRoundLink).where(MatchRoundLink.match_id == open_match.id)
+        ).all()
+        == []
+    )
