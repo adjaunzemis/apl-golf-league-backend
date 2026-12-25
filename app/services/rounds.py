@@ -25,7 +25,7 @@ from app.models.round import (
     RoundType,
     RoundUpdate,
 )
-from app.utilities import scoring
+from app.services import scoring as scoring_service
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from app.utilities.handicap_systems import get_handicap_system_for_year
@@ -172,7 +172,7 @@ def submit_round(
     Raises ValidationError for invalid scoring and NotFoundError for a missing
     golfer or hole.
     """
-    round_validated = scoring.validate_round(round)
+    round_validated = scoring_service.validate_round(round)
     if not round_validated.is_valid:
         raise ValidationError("Cannot submit round with invalid scoring")
 

@@ -4,7 +4,7 @@ import pytest
 
 from app.models.match import MatchHoleResult, MatchHoleWinner, MatchValidationRequest
 from app.models.round import RoundValidationRequest
-from app.utilities import scoring
+from app.services import scoring as scoring_service
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from tests.utilities import load_fixture
 
@@ -63,7 +63,7 @@ def test_validate_round(
     hole_is_valid: list[bool],
 ):
     round_request = RoundValidationRequest(**round_request_data)
-    round_response = scoring.validate_round(round_request)
+    round_response = scoring_service.validate_round(round_request)
 
     ahs = APLHandicapSystem()
     for hole_idx, hole_response in enumerate(round_response.holes):
@@ -105,7 +105,7 @@ def test_validate_match():
         for result in load_fixture("valid_match/match_hole_results.json")
     ]
 
-    match_response = scoring.validate_match(match_request)
+    match_response = scoring_service.validate_match(match_request)
 
     assert match_response.home_team_score == 6.5
     assert match_response.away_team_score == 4.5
@@ -188,7 +188,7 @@ def test_compute_match_score(
     expected_home_score: float,
     expected_away_score: float,
 ):
-    (home_score, away_score) = scoring.compute_match_score(
+    (home_score, away_score) = scoring_service.compute_match_score(
         hole_winners=hole_winners,
         home_net_scores=home_net_scores,
         away_net_scores=away_net_scores,
@@ -210,7 +210,7 @@ def test_compute_match_score(
 def test_validate_round_uses_handicap_system_for_year_played(
     year: int, adjusted_gross_score: int
 ):
-    round_response = scoring.validate_round(
+    round_response = scoring_service.validate_round(
         RoundValidationRequest(
             course_handicap=2,
             date_played=datetime(year, 7, 1, tzinfo=timezone.utc),
