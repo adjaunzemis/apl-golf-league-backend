@@ -676,16 +676,19 @@ def set_round_golfer_playing_handicap(
 
 
 def get_rounds_with_golfer_links_since(
-    session: Session, min_date: datetime
+    session: Session, min_date: datetime, max_date: datetime | None = None
 ) -> list[tuple[Round, RoundGolferLink, Golfer]]:
-    return list(
-        session.exec(
-            select(Round, RoundGolferLink, Golfer)
-            .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
-            .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
-            .where(Round.date_played >= min_date)
-        ).all()
+    """Rounds played on or after min_date (and before max_date, if given), one
+    row for each golfer in the round."""
+    query = (
+        select(Round, RoundGolferLink, Golfer)
+        .join(RoundGolferLink, onclause=RoundGolferLink.round_id == Round.id)
+        .join(Golfer, onclause=Golfer.id == RoundGolferLink.golfer_id)
+        .where(Round.date_played >= min_date)
     )
+    if max_date is not None:
+        query = query.where(Round.date_played < max_date)
+    return list(session.exec(query).all())
 
 
 def get_hole_result_records(session: Session, round_id: int) -> list[HoleResult]:

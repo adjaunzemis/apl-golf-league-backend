@@ -403,6 +403,24 @@ def test_get_rounds_with_golfer_links_since(session: Session, league: League):
     )
 
 
+def test_get_rounds_with_golfer_links_before_max_date(session: Session, league: League):
+    # The fixture's rounds are all played on 2024-06-01
+    assert (
+        db_rounds.get_rounds_with_golfer_links_since(
+            session,
+            datetime(2024, 1, 1, tzinfo=timezone.utc),
+            max_date=datetime(2024, 6, 1, tzinfo=timezone.utc),
+        )
+        == []
+    )
+    rows = db_rounds.get_rounds_with_golfer_links_since(
+        session,
+        datetime(2024, 1, 1, tzinfo=timezone.utc),
+        max_date=datetime(2025, 1, 1, tzinfo=timezone.utc),
+    )
+    assert len(rows) == 3
+
+
 def test_get_hole_result_records(session: Session, league: League):
     records = db_rounds.get_hole_result_records(session, league.home_round_id)
     assert sorted(r.gross_score for r in records) == [3, 3, 7]
