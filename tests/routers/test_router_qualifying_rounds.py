@@ -120,7 +120,6 @@ def test_unknown_golfer(client_admin: TestClient):
         ("post", "/handicaps/qualifying-score/preview", "round"),
         ("post", "/handicaps/qualifying-score/round", "round"),
         ("post", "/handicaps/qualifying-score/official-index", "index"),
-        ("post", "/handicaps/qualifying-score/", "score"),
         ("delete", "/handicaps/qualifying-score/1", None),
     ],
 )
@@ -133,13 +132,6 @@ def test_only_admins_change_qualifying_scores(
             "golfer_id": golfer.id,
             "handicap_index": 9.0,
             "date_played": "2026-03-01",
-        },
-        "score": {
-            "golfer_id": golfer.id,
-            "year": 2026,
-            "type": "QUALIFYING_ROUND",
-            "score_differential": 10.0,
-            "date_updated": "2026-05-01T00:00:00Z",
         },
     }.get(body)
     response = client_editor.request(method, url, json=json)

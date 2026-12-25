@@ -11,7 +11,7 @@ from app.exceptions import NotFoundError
 from app.models.golfer import Golfer
 from app.models.hole_result import HoleResult
 from app.models.officer import Committee, Officer
-from app.models.qualifying_score import QualifyingScoreCreate, QualifyingScoreType
+from app.models.qualifying_score import QualifyingScore, QualifyingScoreType
 from app.services import handicaps as handicaps_service
 from app.services.handicaps import recalculate_hole_results, update_golfer_handicaps
 from app.services.seasons import compile_season_statistics
@@ -197,43 +197,23 @@ def test_default_update_end(day: int):
     )
 
 
-def qualifying(golfer_id: int, differential: float) -> QualifyingScoreCreate:
-    return QualifyingScoreCreate(
-        golfer_id=golfer_id,
+def test_get_and_delete_qualifying_score(session: Session, record: ScoringRecord):
+    score = QualifyingScore(
+        golfer_id=record.golfer.id,
         year=2024,
         type=QualifyingScoreType.QUALIFYING_ROUND,
-        score_differential=differential,
+        score_differential=10.0,
         date_updated=datetime(2024, 5, 1, tzinfo=timezone.utc),
         date_played=datetime(2024, 5, 1, tzinfo=timezone.utc),
     )
-
-
-def test_qualifying_scores_set_handicap_from_the_second(
-    session: Session, record: ScoringRecord
-):
-    golfer_id = record.golfer.id
-    handicaps_service.create_qualifying_score(session, qualifying(golfer_id, 20.0))
-    session.expire_all()
-    assert session.get(Golfer, golfer_id).handicap_index is None
-
-    score = handicaps_service.create_qualifying_score(
-        session, qualifying(golfer_id, 10.0)
-    )
-    session.rollback()
-    session.expire_all()
-    expected = APLHandicapSystem().compute_handicap_index(record=[20.0, 10.0])
-    assert session.get(Golfer, golfer_id).handicap_index == expected
+    session.add(score)
+    session.commit()
     assert handicaps_service.get_qualifying_score(session, score.id).id == score.id
 
     handicaps_service.delete_qualifying_score(session, score.id)
     session.rollback()
     with pytest.raises(NotFoundError, match="Qualifying score not found"):
         handicaps_service.get_qualifying_score(session, score.id)
-
-
-def test_qualifying_score_unknown_golfer(session: Session):
-    with pytest.raises(NotFoundError, match="no such golfer"):
-        handicaps_service.create_qualifying_score(session, qualifying(99999, 10.0))
 
 
 def test_latest_handicap_index_without_history(session: Session):

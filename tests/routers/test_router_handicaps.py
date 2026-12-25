@@ -10,8 +10,6 @@ from sqlmodel import Session
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.handicap import HandicapIndex
 from app.models.qualifying_score import QualifyingScore, QualifyingScoreType
-from app.utilities.apl_handicap_system import APLHandicapSystem
-from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 
 
 @pytest.fixture()
@@ -65,43 +63,12 @@ def test_read_qualifying_scores(existing_score, client_unauthorized: TestClient)
     assert score["score_differential"] == 20.0
 
 
-def test_create_qualifying_score_first_score(
-    golfer: Golfer, session: Session, client_admin: TestClient
-):
+def test_old_create_endpoint_is_gone(golfer: Golfer, client_admin: TestClient):
+    # Replaced by /qualifying-score/round and /official-index (#437, #438)
     response = client_admin.post(
         "/handicaps/qualifying-score/", json=qualifying_score(golfer.id, 15.0)
     )
-    assert response.status_code == status.HTTP_201_CREATED
-
-    session.rollback()  # committed changes survive a rollback
-    session.expire_all()
-    assert session.get(QualifyingScore, response.json()["id"]) is not None
-    # A single qualifying score doesn't set a handicap index
-    assert session.get(Golfer, golfer.id).handicap_index is None
-
-
-def test_create_qualifying_score_updates_handicap_index(
-    existing_score, golfer: Golfer, session: Session, client_admin: TestClient
-):
-    response = client_admin.post(
-        "/handicaps/qualifying-score/", json=qualifying_score(golfer.id, 10.0)
-    )
-    assert response.status_code == status.HTTP_201_CREATED
-
-    session.rollback()
-    session.expire_all()
-    golfer_db = session.get(Golfer, golfer.id)
-    expected = APLHandicapSystem().compute_handicap_index(record=[20.0, 10.0])
-    assert golfer_db.handicap_index == expected
-    assert golfer_db.handicap_index_updated is not None
-
-
-def test_create_qualifying_score_unknown_golfer(client_admin: TestClient):
-    response = client_admin.post(
-        "/handicaps/qualifying-score/", json=qualifying_score(99999, 10.0)
-    )
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-    assert response.json()["detail"] == "Qualifying score data invalid, no such golfer"
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
 
 
 def test_read_qualifying_score(existing_score, client_unauthorized: TestClient):
@@ -131,27 +98,6 @@ def test_delete_qualifying_score_not_found(client_admin: TestClient):
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-# --- Pinned before moving handicap logic into a service (#302) ------------------
-
-
-def test_create_qualifying_score_legacy_handicapping(
-    existing_score, golfer: Golfer, session: Session, client_admin: TestClient
-):
-    response = client_admin.post(
-        "/handicaps/qualifying-score/",
-        params={"use_legacy_handicapping": True},
-        json=qualifying_score(golfer.id, 10.0),
-    )
-    assert response.status_code == status.HTTP_201_CREATED
-
-    session.rollback()
-    session.expire_all()
-    # Both systems currently compute the same index from a record; this pins
-    # that the flag is accepted and the legacy system is used without error
-    expected = APLLegacyHandicapSystem().compute_handicap_index(record=[20.0, 10.0])
-    assert session.get(Golfer, golfer.id).handicap_index == expected
-
-
 @pytest.mark.parametrize(
     "method, url, detail",
     [
@@ -164,15 +110,6 @@ def test_not_found_details(client_admin: TestClient, method, url, detail):
     response = client_admin.request(method, url)
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert response.json() == {"detail": detail}
-
-
-def test_create_qualifying_score_unknown_golfer_detail(client_admin: TestClient):
-    response = client_admin.post(
-        "/handicaps/qualifying-score/", json=qualifying_score(99999, 10.0)
-    )
-    assert response.json() == {
-        "detail": "Qualifying score data invalid, no such golfer"
-    }
 
 
 # --- Latest handicap index (#328) -------------------------------------------------
