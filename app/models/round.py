@@ -10,7 +10,6 @@ from app.models.hole_result import (
     HoleResult,
     HoleResultData,
     HoleResultReadWithHole,
-    HoleResultSubmissionResponse,
     HoleResultValidationRequest,
     HoleResultValidationResponse,
 )
@@ -155,25 +154,6 @@ class RoundValidationResponse(APLGLBaseModel):
     date_played: datetime
     course_handicap: int
     holes: list[HoleResultValidationResponse] = Field(default_factory=list)
-    is_valid: bool = False
-
-
-class RoundSubmissionRequest(RoundValidationRequest):
-    golfer_id: int
-    tee_id: int
-    round_type: RoundType
-    scoring_type: ScoringType
-
-
-class RoundSubmissionResponse(APLGLBaseModel):
-    round_id: int
-    golfer_id: int
-    tee_id: int
-    round_type: RoundType
-    scoring_type: ScoringType
-    date_played: datetime
-    course_handicap: int
-    holes: list[HoleResultSubmissionResponse] = Field(default_factory=list)
     is_valid: bool = False
 
 

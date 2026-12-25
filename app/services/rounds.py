@@ -1,31 +1,24 @@
 """Round rules: scoring holes, submitting rounds, and correcting them."""
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from sqlmodel import Session
 
-from app.database import courses as db_courses
 from app.database import golfers as db_golfers
 from app.database import rounds as db_rounds
 from app.exceptions import ConflictError, NotFoundError, ValidationError
-from app.models.hole import Hole
 from app.models.hole_result import (
     HoleResult,
     HoleResultCreate,
-    HoleResultSubmissionResponse,
     HoleResultUpdate,
 )
 from app.models.round import (
     Round,
     RoundCreate,
     RoundResults,
-    RoundSubmissionRequest,
-    RoundSubmissionResponse,
     RoundType,
     RoundUpdate,
 )
-from app.services import scoring as scoring_service
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from app.utilities.handicap_systems import get_handicap_system_for_year
@@ -162,118 +155,6 @@ def delete_hole_result(session: Session, hole_result_id: int) -> None:
 
 
 # --- Submitting and correcting rounds ----------------------------------------------
-
-
-def submit_round(
-    session: Session, round: RoundSubmissionRequest
-) -> RoundSubmissionResponse:
-    """Validates the scores and saves the round, golfer and hole results together.
-
-    Raises ValidationError for invalid scoring and NotFoundError for a missing
-    golfer or hole.
-    """
-    round_validated = scoring_service.validate_round(round)
-    if not round_validated.is_valid:
-        raise ValidationError("Cannot submit round with invalid scoring")
-
-    golfer_db = db_golfers.get_by_id(session, round.golfer_id)
-    if golfer_db is None:
-        raise NotFoundError(f"Golfer (id={round.golfer_id}) not found")
-
-    holes_db = db_courses.get_holes_by_tee_id(session, round.tee_id)
-    if len(holes_db) != len(round.holes):
-        raise NotFoundError(
-            f"Expected {len(round.holes)} holes, found {len(holes_db)} "
-            f"in database for tee (id={round.tee_id})"
-        )
-    holes_by_number: dict[int, Hole] = {}
-    for hole in sorted(holes_db, key=lambda h: h.number):
-        holes_by_number.setdefault(hole.number, hole)  # first one wins
-
-    round_db = db_rounds.create_round(
-        session,
-        Round(
-            tee_id=round.tee_id,
-            type=round.round_type,
-            scoring_type=round.scoring_type,
-            date_played=datetime(
-                year=round.date_played.year,
-                month=round.date_played.month,
-                day=round.date_played.day,
-                tzinfo=timezone.utc,
-            ),
-            date_updated=datetime.now(timezone.utc),
-        ),
-    )
-
-    round_golfer_link_db = db_rounds.add_round_golfer(
-        session,
-        round_id=round_db.id,
-        golfer_id=golfer_db.id,
-        playing_handicap=round.course_handicap,
-    )
-
-    hole_results_db: list[HoleResult] = []
-    for hole_validated in round_validated.holes:
-        hole_db = holes_by_number.get(hole_validated.number)
-        if hole_db is None:
-            raise NotFoundError(
-                f"Hole #{hole_validated.number} for tee (id={round.tee_id}) not found"
-            )
-        hole_results_db.append(
-            db_rounds.add_hole_result(
-                session,
-                HoleResult(
-                    round_id=round_db.id,
-                    hole_id=hole_db.id,
-                    handicap_strokes=hole_validated.handicap_strokes,
-                    gross_score=hole_validated.gross_score,
-                    adjusted_gross_score=hole_validated.adjusted_gross_score,
-                    net_score=hole_validated.net_score,
-                ),
-            )
-        )
-
-    # Commit the round, golfer link and hole results together
-    session.commit()
-
-    validated_by_number = {}
-    for hole_validated in round_validated.holes:
-        validated_by_number.setdefault(hole_validated.number, hole_validated)
-    holes_response: list[HoleResultSubmissionResponse] = []
-    for hole_result_db in hole_results_db:
-        hole_validated = validated_by_number.get(hole_result_db.hole.number)
-        if hole_validated is None:
-            raise NotFoundError(
-                f"Validated results for hole #{hole_result_db.hole.number} not found"
-            )
-        holes_response.append(
-            HoleResultSubmissionResponse(
-                hole_result_id=hole_result_db.id,
-                hole_id=hole_result_db.hole_id,
-                number=hole_result_db.hole.number,
-                par=hole_result_db.hole.par,
-                stroke_index=hole_result_db.hole.stroke_index,
-                gross_score=hole_result_db.gross_score,
-                handicap_strokes=hole_result_db.handicap_strokes,
-                adjusted_gross_score=hole_result_db.adjusted_gross_score,
-                net_score=hole_result_db.net_score,
-                max_gross_score=hole_validated.max_gross_score,
-                is_valid=hole_validated.is_valid,
-            )
-        )
-
-    return RoundSubmissionResponse(
-        round_id=round_db.id,
-        golfer_id=golfer_db.id,
-        tee_id=round_db.tee_id,
-        round_type=round_db.type,
-        scoring_type=round_db.scoring_type,
-        date_played=round_db.date_played,
-        course_handicap=round_golfer_link_db.playing_handicap,
-        holes=holes_response,
-        is_valid=round_validated.is_valid,
-    )
 
 
 def _get_single_golfer_link(session: Session, round_id: int, golfer_id: int):
