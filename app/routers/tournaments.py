@@ -192,7 +192,7 @@ def get_standings(
     tournament_id: int = Path(..., description="Tournament identifier"),
 ):
     ensure_tournament_exists(session, tournament_id)
-    return db_tournaments.get_standings(session=session, tournament_id=tournament_id)
+    return tournaments_service.get_standings(session, tournament_id)
 
 
 @router.get("/statistics/{tournament_id}", response_model=TournamentStatistics)
