@@ -180,3 +180,43 @@ def test_writes_do_not_commit(session: Session, dues_payment, fee_payment):
     assert not db_payments.get_tournament_entry_fee_payment(
         session, fee_payment.id
     ).is_paid
+
+
+def test_find_league_dues_amount(session: Session, dues_payment):
+    assert (
+        db_payments.find_league_dues_amount(session, 2024, LeagueDuesType.FLIGHT_DUES)
+        == 40.0
+    )
+    assert (
+        db_payments.find_league_dues_amount(
+            session, 2024, LeagueDuesType.TOURNAMENT_ONLY_DUES
+        )
+        is None
+    )
+    assert (
+        db_payments.find_league_dues_amount(session, 2030, LeagueDuesType.FLIGHT_DUES)
+        is None
+    )
+
+
+def test_get_league_dues_payments_for_golfer(
+    session: Session, golfer: Golfer, dues_payment
+):
+    other_type = LeagueDuesPayment(
+        golfer_id=golfer.id,
+        year=2024,
+        type=LeagueDuesType.TOURNAMENT_ONLY_DUES,
+        amount_due=20.0,
+    )
+    other_year = LeagueDuesPayment(
+        golfer_id=golfer.id, year=2023, type=LeagueDuesType.FLIGHT_DUES, amount_due=35.0
+    )
+    session.add_all([other_type, other_year])
+    session.commit()
+
+    payments = db_payments.get_league_dues_payments_for_golfer(session, golfer.id, 2024)
+
+    assert [p.id for p in payments] == [dues_payment.id, other_type.id]
+    assert (
+        db_payments.get_league_dues_payments_for_golfer(session, golfer.id, 2020) == []
+    )

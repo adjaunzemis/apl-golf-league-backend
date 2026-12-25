@@ -8,7 +8,7 @@ from app import dependencies
 from app.api import app
 from app.config import Settings
 from app.dependencies import get_current_user, get_paypal_client
-from app.integrations.paypal import PayPalClient
+from app.integrations.paypal import PayPalClient, PayPalError
 from app.models.course import Course
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.payment import (
@@ -19,6 +19,7 @@ from app.models.payment import (
     TournamentEntryFeePayment,
     TournamentEntryFeeType,
 )
+from app.models.payment_order import PaymentOrder
 from app.models.paypal import PayPalEnvironment
 from app.models.tournament import Tournament
 from app.models.user import User
@@ -481,3 +482,168 @@ def test_paypal_client_is_built_once(monkeypatch):
     get_paypal_client.cache_clear()
     assert first is second
     assert first.environment == PayPalEnvironment.LIVE
+
+
+# --- PayPal orders (#507) ------------------------------------------------------
+
+
+def test_create_paypal_order_for_dues(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient, session: Session
+):
+    response = client_unauthorized.post(
+        "/payments/paypal/orders",
+        json={
+            "kind": "LEAGUE_DUES",
+            "year": 2024,
+            "items": [
+                {"golfer_id": golfers[0].id, "type": "FLIGHT_DUES"},
+                {"golfer_id": golfers[1].id, "type": "Tournament-Only Dues"},
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    assert body["order_id"] == "FAKE-ORDER-1"
+    assert body["amount"] == 60.0
+    assert body["currency"] == "USD"
+    assert body["status"] == "Created"
+    assert [item["amount"] for item in body["items"]] == [40.0, 20.0]
+    assert fake_paypal.last_order().purchase_units[0].amount.value == "60.00"
+
+    # Committed
+    session.rollback()
+    order = session.exec(select(PaymentOrder)).one()
+    assert order.paypal_order_id == "FAKE-ORDER-1"
+
+
+def test_create_paypal_order_for_entry_fees(
+    fee, golfers, tournament, fake_paypal, client_unauthorized: TestClient
+):
+    response = client_unauthorized.post(
+        "/payments/paypal/orders",
+        json={
+            "kind": "TOURNAMENT_ENTRY_FEES",
+            "tournament_id": tournament.id,
+            "items": [{"golfer_id": golfers[0].id}],
+        },
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["amount"] == 50.0
+    assert response.json()["tournament_id"] == tournament.id
+
+
+def test_create_paypal_order_ignores_amounts_sent(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient
+):
+    response = client_unauthorized.post(
+        "/payments/paypal/orders",
+        json={
+            "kind": "LEAGUE_DUES",
+            "year": 2024,
+            "amount": 0.01,
+            "items": [{"golfer_id": golfers[0].id, "type": "FLIGHT_DUES", "amount": 0}],
+        },
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["amount"] == 40.0
+
+
+def test_create_paypal_order_paid_is_409(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient, session: Session
+):
+    dues.is_paid = True
+    session.add(dues)
+    session.commit()
+
+    response = client_unauthorized.post(
+        "/payments/paypal/orders",
+        json={
+            "kind": "LEAGUE_DUES",
+            "year": 2024,
+            "items": [{"golfer_id": golfers[0].id, "type": "FLIGHT_DUES"}],
+        },
+    )
+
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.json() == {
+        "detail": "Alice's flight dues for 2024 are already paid"
+    }
+    assert fake_paypal.created == []
+
+
+def test_create_paypal_order_not_signed_up_is_400(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient
+):
+    response = client_unauthorized.post(
+        "/payments/paypal/orders",
+        json={
+            "kind": "LEAGUE_DUES",
+            "year": 2024,
+            "items": [{"golfer_id": golfers[1].id, "type": "FLIGHT_DUES"}],
+        },
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "Bob isn't signed up for a flight in 2024" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"kind": "LEAGUE_DUES", "year": 2024, "items": []},
+        {"kind": "LEAGUE_DUES", "items": [{"golfer_id": 1, "type": "FLIGHT_DUES"}]},
+        {"kind": "LEAGUE_DUES", "year": 2024, "items": [{"golfer_id": 1}]},
+        {"kind": "LEAGUE_DUES", "year": 2024, "items": [{"golfer_id": 1, "type": "X"}]},
+        {"kind": "TOURNAMENT_ENTRY_FEES", "items": [{"golfer_id": 1}]},
+        {"kind": "SOMETHING_ELSE", "year": 2024, "items": [{"golfer_id": 1}]},
+        {"year": 2024, "items": [{"golfer_id": 1, "type": "FLIGHT_DUES"}]},
+        {
+            "kind": "LEAGUE_DUES",
+            "year": 2024,
+            "items": [{"golfer_id": i, "type": "FLIGHT_DUES"} for i in range(21)],
+        },
+    ],
+    ids=[
+        "no items",
+        "no year",
+        "no dues type",
+        "unknown dues type",
+        "no tournament",
+        "unknown kind",
+        "no kind",
+        "too many items",
+    ],
+)
+def test_create_paypal_order_malformed_is_422(
+    body, fake_paypal, client_unauthorized: TestClient
+):
+    response = client_unauthorized.post("/payments/paypal/orders", json=body)
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert fake_paypal.created == []
+
+
+def test_create_paypal_order_paypal_failure_is_502(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient, session: Session
+):
+    fake_paypal.error = PayPalError(
+        "PayPal couldn't process the request (INTERNAL_SERVER_ERROR)"
+    )
+
+    response = client_unauthorized.post(
+        "/payments/paypal/orders",
+        json={
+            "kind": "LEAGUE_DUES",
+            "year": 2024,
+            "items": [{"golfer_id": golfers[0].id, "type": "FLIGHT_DUES"}],
+        },
+    )
+
+    assert response.status_code == status.HTTP_502_BAD_GATEWAY
+    assert response.json() == {
+        "detail": "PayPal couldn't process the request (INTERNAL_SERVER_ERROR)"
+    }
+    assert session.exec(select(PaymentOrder)).all() == []

@@ -12,10 +12,12 @@ from app.api import app
 from app.dependencies import (
     get_current_user,
     get_optional_current_user,
+    get_paypal_client,
     get_sql_db_session,
 )
 from app.models.user import User
 from tests.league_fixture import league  # noqa: F401 (shared fixture)
+from tests.paypal_fake import FakePayPalClient
 
 # Set TEST_DATABASE_URL (e.g. postgresql+psycopg://user:password@localhost/test)
 # to run the tests against PostgreSQL, as CI does. Without it, each test gets a
@@ -128,6 +130,15 @@ def _client_for(
         app.dependency_overrides[get_optional_current_user] = lambda: user
     yield client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def fake_paypal() -> Iterator[FakePayPalClient]:
+    """A fake PayPal client, also used by the app in place of the real one."""
+    fake = FakePayPalClient()
+    app.dependency_overrides[get_paypal_client] = lambda: fake
+    yield fake
+    app.dependency_overrides.pop(get_paypal_client, None)
 
 
 @pytest.fixture(name="client_unauthorized")
