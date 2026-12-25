@@ -158,3 +158,58 @@ def _match_create(league: League, week: int):
         home_team_id=league.away_team_id,
         away_team_id=league.home_team_id,
     )
+
+
+# --- Playoff flights (#487) -----------------------------------------------------
+
+
+def test_seeds_and_scores_refresh_playoff_highlights(
+    league: League, seasons, session: Session
+):
+    """The fixture's match: home 6.5, away 4.5, with rounds posted."""
+    from app.models.flight import Flight, FlightSeed
+    from app.services import flights as flights_service
+
+    session.get(Flight, league.flight_id).is_playoff = True
+    session.commit()
+
+    def playoff_kinds():
+        return [
+            (h.kind, h.team_id)
+            for h in auto(session, flight_id=league.flight_id)
+            if h.kind in (HighlightKind.UPSET, HighlightKind.CLOSE_WIN)
+        ]
+
+    flights_service.set_seeds(
+        session,
+        league.flight_id,
+        [
+            FlightSeed(team_id=league.home_team_id, seed=2),
+            FlightSeed(team_id=league.away_team_id, seed=1),
+        ],
+    )
+    assert playoff_kinds() == [(HighlightKind.UPSET, league.home_team_id)]
+
+    flights_service.set_seeds(
+        session,
+        league.flight_id,
+        [
+            FlightSeed(team_id=league.home_team_id, seed=1),
+            FlightSeed(team_id=league.away_team_id, seed=2),
+        ],
+    )
+    assert playoff_kinds() == []  # an expected win, by 2 points
+
+    matches_service.update_match(
+        session, league.match_id, MatchUpdate(home_score=5.75, away_score=5.25)
+    )
+    assert playoff_kinds() == [(HighlightKind.CLOSE_WIN, league.home_team_id)]
+
+
+def test_a_regular_flight_gets_no_playoff_highlights(
+    league: League, seasons, session: Session
+):
+    matches_service.update_match(
+        session, league.match_id, MatchUpdate(home_score=5.75, away_score=5.25)
+    )
+    assert HighlightKind.CLOSE_WIN not in {h.kind for h in auto(session)}

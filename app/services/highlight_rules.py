@@ -13,6 +13,10 @@ birdie removes it) instead of adding another.
   points set without rounds (a forfeit). Tied rounds each get a highlight.
 - A team's run of 3 or more wins in a row, by match points: a tie or a loss
   ends it, a week without a match doesn't. A forfeit counts by its points.
+- In a playoff flight (#487), a match won by a team seeded lower than its
+  opponent (an upset), or else won by CLOSE_WIN_MARGIN points or fewer (a close
+  win). Only matches with rounds posted count: a forfeit is neither, and a tie
+  has no winner. A close upset is an upset.
 """
 
 from collections import defaultdict
@@ -25,6 +29,8 @@ from app.models.highlight import (
 )
 
 STREAK_MIN_WINS = 3
+# The dashboard mockup's margin for a close playoff win, in match points
+CLOSE_WIN_MARGIN = 1.0
 
 
 def hole_highlights(
@@ -164,13 +170,85 @@ def streak_highlights(
     return planned
 
 
+def playoff_highlights(
+    matches: list[MatchFacts], *, year: int, flight_id: int
+) -> list[PlannedHighlight]:
+    planned = []
+    for match in sorted(matches, key=lambda m: (m.week, m.match_id)):
+        if (
+            not match.has_rounds
+            or match.played_on is None
+            or match.home_score is None
+            or match.away_score is None
+            or match.home_score == match.away_score
+        ):
+            continue
+        home = (
+            match.home_team_id,
+            match.home_team_name,
+            match.home_score,
+            match.home_seed,
+        )
+        away = (
+            match.away_team_id,
+            match.away_team_name,
+            match.away_score,
+            match.away_seed,
+        )
+        winner, loser = (
+            (home, away) if match.home_score > match.away_score else (away, home)
+        )
+        winner_id, _, score, seed = winner
+        opponent_id, opponent_name, opponent_score, opponent_seed = loser
+        margin = score - opponent_score
+        if seed is not None and opponent_seed is not None and seed > opponent_seed:
+            kind = HighlightKind.UPSET
+        elif margin <= CLOSE_WIN_MARGIN:
+            kind = HighlightKind.CLOSE_WIN
+        else:
+            continue
+        planned.append(
+            PlannedHighlight(
+                kind=kind,
+                year=year,
+                team_id=winner_id,
+                flight_id=flight_id,
+                match_id=match.match_id,
+                week=match.week,
+                occurred_on=match.played_on,
+                details={
+                    "score": score,
+                    "opponent_score": opponent_score,
+                    "margin": margin,
+                    "seed": seed,
+                    "opponent_seed": opponent_seed,
+                    "opponent_team_id": opponent_id,
+                    "opponent_name": opponent_name,
+                },
+                # One per match: a correction that changes the result updates it
+                dedupe_key=f"playoff:match:{match.match_id}",
+            )
+        )
+    return planned
+
+
 def flight_highlights(
-    rounds: list[RoundFacts], matches: list[MatchFacts], *, year: int, flight_id: int
+    rounds: list[RoundFacts],
+    matches: list[MatchFacts],
+    *,
+    year: int,
+    flight_id: int,
+    is_playoff: bool = False,
 ) -> list[PlannedHighlight]:
     return [
         *hole_highlights(rounds, year=year, flight_id=flight_id),
         *low_round_highlights(rounds, matches, year=year, flight_id=flight_id),
         *streak_highlights(matches, year=year, flight_id=flight_id),
+        *(
+            playoff_highlights(matches, year=year, flight_id=flight_id)
+            if is_playoff
+            else []
+        ),
     ]
 
 

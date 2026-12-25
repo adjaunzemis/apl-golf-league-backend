@@ -198,6 +198,7 @@ def refresh_flight_highlights(session: Session, flight_id: int) -> HighlightRefr
         db_highlights.get_flight_match_facts(session, flight_id),
         year=year,
         flight_id=flight_id,
+        is_playoff=db_highlights.is_playoff_flight(session, flight_id),
     )
     existing = db_highlights.get_auto_highlights(session, flight_id=flight_id)
     return _sync(session, planned, existing)

@@ -202,6 +202,10 @@ class MatchFacts(APLGLBaseModel):
     away_score: float | None
     has_rounds: bool
     played_on: date | None = Field(description="Its rounds' date, if posted")
+    home_team_name: str = ""
+    away_team_name: str = ""
+    home_seed: int | None = Field(default=None, description="In a playoff flight")
+    away_seed: int | None = None
 
 
 class PlannedHighlight(HighlightScope):
