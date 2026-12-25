@@ -10,6 +10,7 @@ from app.dependencies import get_current_active_user, get_sql_db_session
 from app.models.composite import GolferData, GolferDataWithCount, GolferTeamData
 from app.models.golfer import (
     GolferCreate,
+    GolferListItem,
     GolferRead,
     GolferStatistics,
     GolferUpdate,
@@ -43,9 +44,18 @@ def read_golfers(
     )
 
 
-@router.get("/info", response_model=list[GolferRead])
-def read_all_golfers(*, session: Session = Depends(get_sql_db_session)):
-    return db_golfers.get_all(session=session)
+@router.get("/info", response_model=list[GolferListItem])
+def read_all_golfers(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    year: int | None = Query(
+        default=None,
+        ge=2000,
+        description="Season for `active`; the active one by default",
+    ),
+):
+    """Every golfer, with whether they're active in the season (#485)."""
+    return golfers_service.list_golfers(session, year)
 
 
 @router.post("/", status_code=HTTPStatus.CREATED, response_model=GolferRead)

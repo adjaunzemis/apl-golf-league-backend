@@ -1,16 +1,22 @@
+from sqlalchemy import union
 from sqlmodel import Session, select
 
 from app.models.composite import GolferTeamData
 from app.models.division import Division
 from app.models.flight import Flight
 from app.models.flight_division_link import FlightDivisionLink
+from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer, GolferCreate, GolferUpdate
+from app.models.match import Match
+from app.models.match_round_link import MatchRoundLink
+from app.models.payment import LeagueDuesPayment
 from app.models.round import Round, ScoringType
 from app.models.round_golfer_link import RoundGolferLink
 from app.models.team import Team
-from app.models.team_golfer_link import TeamGolferLink
+from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.models.tournament import Tournament
 from app.models.tournament_division_link import TournamentDivisionLink
+from app.models.tournament_team_link import TournamentTeamLink
 
 
 def get_individual_rounds(session: Session, golfer_id: int) -> list[Round]:
@@ -84,6 +90,42 @@ def delete_golfer(session: Session, golfer_id: int) -> Golfer | None:
 def get_all(session: Session) -> list[Golfer]:
     """Retrieve all golfers from the database."""
     return list(session.exec(select(Golfer)).all())
+
+
+def get_active_ids(session: Session, year: int) -> set[int]:
+    """Golfers active in a season (#485): on a flight or tournament team's
+    roster (not as a substitute), with league dues paid (any type, a waived fee
+    too), or with a round in a flight match. One query, whatever the number of
+    golfers.
+
+    A substitute's team link doesn't count: golfers who sign up as substitutes
+    get one before playing. Their match rounds do.
+    """
+    on_flight_roster = (
+        select(TeamGolferLink.golfer_id)
+        .join(FlightTeamLink, FlightTeamLink.team_id == TeamGolferLink.team_id)
+        .join(Flight, Flight.id == FlightTeamLink.flight_id)
+        .where(Flight.year == year, TeamGolferLink.role != TeamRole.SUBSTITUTE)
+    )
+    on_tournament_roster = (
+        select(TeamGolferLink.golfer_id)
+        .join(TournamentTeamLink, TournamentTeamLink.team_id == TeamGolferLink.team_id)
+        .join(Tournament, Tournament.id == TournamentTeamLink.tournament_id)
+        .where(Tournament.year == year, TeamGolferLink.role != TeamRole.SUBSTITUTE)
+    )
+    paid_dues = select(LeagueDuesPayment.golfer_id).where(
+        LeagueDuesPayment.year == year,
+        LeagueDuesPayment.is_paid == True,  # noqa: E712
+    )
+    played_a_match = (
+        select(RoundGolferLink.golfer_id)
+        .join(MatchRoundLink, MatchRoundLink.round_id == RoundGolferLink.round_id)
+        .join(Match, Match.id == MatchRoundLink.match_id)
+        .join(Flight, Flight.id == Match.flight_id)
+        .where(Flight.year == year)
+    )
+    query = union(on_flight_roster, on_tournament_roster, paid_dues, played_a_match)
+    return {golfer_id for (golfer_id,) in session.exec(query).all()}
 
 
 def get_ids(session: Session, offset: int = 0, limit: int = 100) -> list[int]:
