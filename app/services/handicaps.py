@@ -18,6 +18,10 @@ from app.models.handicap import (
     GolferPlayingHandicap,
     HandicapIndexData,
     HolePlayingInfo,
+    ScorecardPreview,
+    ScorecardPreviewGolfer,
+    ScorecardPreviewInput,
+    ScorecardSideHole,
     TeePlayingHandicaps,
 )
 from app.models.hole import Hole
@@ -631,6 +635,94 @@ def hole_playing_info(
             )
         )
     return hole_info
+
+
+def preview_scorecard(
+    session: Session, preview_input: ScorecardPreviewInput
+) -> ScorecardPreview:
+    """Playing handicaps and strokes for one to four golfers from anywhere in
+    the league, each on their own tee, for a printed card (#489). Uses the
+    rules of a match: a golfer's strokes as in golfer_playing_info, and with
+    sides, each side's strokes on each hole from the difference of the sides'
+    summed playing handicaps, on side A's first golfer's stroke indexes. A
+    playing handicap given replaces the calculated one, which is returned too.
+    Saves nothing and returns no contact details.
+
+    Raises NotFoundError for a missing golfer or tee, and ValidationError for a
+    golfer twice, tees on different tracks, or sides not given to everyone or
+    leaving one empty.
+    """
+    entries = preview_input.golfers
+    golfer_ids = [entry.golfer_id for entry in entries]
+    if len(set(golfer_ids)) != len(golfer_ids):
+        raise ValidationError("Each golfer can be on the card once")
+    sides = [entry.side for entry in entries]
+    if any(sides):
+        if not all(sides):
+            raise ValidationError("Give every golfer a side, or none")
+        if set(sides) != {"A", "B"}:
+            raise ValidationError("Each side needs at least one golfer")
+
+    date_played = preview_input.date_played
+    golfers = []
+    track_ids = set()
+    for entry in entries:
+        golfer_db = db_golfers.get_by_id(session, entry.golfer_id)
+        if golfer_db is None:
+            raise NotFoundError(f"Golfer (id={entry.golfer_id}) not found")
+        tee_db = db_courses.get_tee(session, entry.tee_id)
+        if tee_db is None:
+            raise NotFoundError(f"Tee (id={entry.tee_id}) not found")
+        track_ids.add(tee_db.track_id)
+        holes = sorted(
+            db_courses.get_holes_by_tee_id(session, tee_db.id), key=lambda h: h.number
+        )
+        info = golfer_playing_info(golfer_db, tee_db, holes, date_played)
+        used = (
+            entry.playing_handicap
+            if entry.playing_handicap is not None
+            else info.playing_handicap
+        )
+        golfers.append(
+            ScorecardPreviewGolfer(
+                **info.model_dump(exclude={"playing_handicap", "holes"}),
+                playing_handicap=used,
+                holes=hole_playing_info(holes, used, date_played),
+                tee_id=tee_db.id,
+                tee_name=tee_db.name,
+                side=entry.side,
+                calculated_playing_handicap=info.playing_handicap,
+            )
+        )
+    if len(track_ids) > 1:
+        raise ValidationError("Every golfer on a card plays the same nine")
+
+    side_holes = []
+    if any(sides):
+        side_a = [g for g in golfers if g.side == "A"]
+        side_b = [g for g in golfers if g.side == "B"]
+        handicap_system = get_handicap_system_for_year(date_played.year)
+        for hole in side_a[0].holes:
+            a_strokes, b_strokes = (
+                handicap_system.compute_match_team_hole_handicap_strokes(
+                    stroke_index=hole.stroke_index,
+                    team_course_handicaps=[g.playing_handicap or 0 for g in side_a],
+                    opponent_course_handicaps=[g.playing_handicap or 0 for g in side_b],
+                )
+            )
+            side_holes.append(
+                ScorecardSideHole(
+                    number=hole.number,
+                    side_a_strokes=a_strokes,
+                    side_b_strokes=b_strokes,
+                )
+            )
+    return ScorecardPreview(
+        date_played=date_played,
+        track_id=track_ids.pop(),
+        golfers=golfers,
+        side_holes=side_holes,
+    )
 
 
 def get_playing_handicaps(
