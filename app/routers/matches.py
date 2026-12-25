@@ -12,6 +12,7 @@ from app.models.match import (
     MatchDataWithCount,
     MatchInput,
     MatchPreview,
+    MatchPreviewInput,
     MatchRead,
     MatchScorecard,
     MatchUpdate,
@@ -124,6 +125,17 @@ def read_match_scorecard(
     return matches_service.get_match_scorecard(
         session, match_id, track_id, date_played or utc_now()
     )
+
+
+@router.post("/preview", response_model=MatchPreview)
+def preview_rounds(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    preview_input: MatchPreviewInput,
+):
+    """What these rounds would give as a match between the two teams, without
+    a match or saving anything: for a printed blank scorecard."""
+    return matches_service.preview_rounds(session, preview_input)
 
 
 @router.post("/{match_id}/preview", response_model=MatchPreview)

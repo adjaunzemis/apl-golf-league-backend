@@ -8,7 +8,8 @@ from sqlmodel import Session, select
 
 from app.exceptions import NotFoundError, ValidationError
 from app.models.course import Course
-from app.models.match import Match, MatchHoleWinner, MatchInput
+from app.models.golfer import Golfer
+from app.models.match import Match, MatchHoleWinner, MatchInput, MatchPreviewInput
 from app.models.match_round_link import MatchRoundLink
 from app.models.team_golfer_link import TeamGolferLink, TeamRole
 from app.models.tee import Tee, TeeGender
@@ -174,8 +175,6 @@ def test_scorecard(league: League, open_match: Match, session: Session):
 def test_scorecard_golfer_without_index(
     league: League, open_match: Match, session: Session
 ):
-    from app.models.golfer import Golfer
-
     golfer = session.get(Golfer, league.away_golfer_id)
     golfer.handicap_index = None
     session.add(golfer)
@@ -270,3 +269,111 @@ def test_scorecard_not_found(
             99999 if missing == "track" else league.track_id,
             DATE_PLAYED,
         )
+
+
+# --- Without a match, and golfers without an index -------------------------------
+
+
+def preview_input(session: Session, league: League, open_match: Match):
+    data = match_input(session, league, open_match)
+    for round_input in data.rounds:
+        round_input.golfer_playing_handicap = None
+    return MatchPreviewInput(
+        home_team_id=league.home_team_id,
+        away_team_id=league.away_team_id,
+        date_played=DATE_PLAYED,
+        rounds=data.rounds,
+    )
+
+
+def test_preview_rounds_blank_card(league: League, open_match: Match, session: Session):
+    data = preview_input(session, league, open_match)
+    set_scores(session, data, home=[0, 0, 0], away=[0, 0, 0])
+    away = session.get(Golfer, league.away_golfer_id)
+    away.handicap_index = 1.8  # plays to 2
+    session.add(away)
+    session.commit()
+
+    preview = matches_service.preview_rounds(session, data)
+
+    assert preview.match_id is None
+    assert [r.playing_handicap for r in preview.rounds] == [4, 2]
+    # Team strokes: the home team gets 4 - 2 = 2, doubled to 4 over the 18
+    # stroke indexes: one on each of holes 1-3
+    assert [h.home_team_handicap_strokes for h in preview.hole_results] == [1, 1, 1]
+    assert [h.away_team_handicap_strokes for h in preview.hole_results] == [0, 0, 0]
+    assert [h.handicap_strokes for h in preview.rounds[1].holes] == [1, 1, 1]
+    assert not preview.is_valid
+    assert preview.home_score is None
+
+
+def test_preview_rounds_scored(league: League, open_match: Match, session: Session):
+    data = preview_input(session, league, open_match)
+    set_scores(session, data, home=[3, 3, 5], away=[4, 4, 4])
+
+    preview = matches_service.preview_rounds(session, data)
+
+    assert preview.is_valid
+    assert preview.winner == MatchHoleWinner.HOME
+    assert preview.winner_team_id == league.home_team_id
+
+
+def test_preview_rounds_golfer_without_index(
+    league: League, open_match: Match, session: Session
+):
+    golfer = session.get(Golfer, league.away_golfer_id)
+    golfer.handicap_index = None
+    session.add(golfer)
+    session.commit()
+    data = preview_input(session, league, open_match)
+
+    preview = matches_service.preview_rounds(session, data)
+
+    away = preview.rounds[1]
+    assert away.playing_handicap is None
+    assert [h.handicap_strokes for h in away.holes] == [0, 0, 0]
+    assert not away.is_valid
+    assert not preview.is_valid
+
+
+def test_preview_rounds_rejected(league: League, open_match: Match, session: Session):
+    data = preview_input(session, league, open_match)
+    with pytest.raises(ValidationError, match="must be different"):
+        matches_service.preview_rounds(
+            session, data.model_copy(update={"away_team_id": league.home_team_id})
+        )
+    with pytest.raises(NotFoundError, match=r"Team \(id=99999\) not found"):
+        matches_service.preview_rounds(
+            session, data.model_copy(update={"away_team_id": 99999})
+        )
+    with pytest.raises(ValidationError, match="not one of the teams playing"):
+        matches_service.preview_rounds(
+            session,
+            data.model_copy(update={"away_team_id": league.tournament_team_id}),
+        )
+
+
+def test_post_rounds_without_submitted_playing_handicap(
+    league: League, open_match: Match, session: Session
+):
+    data = match_input(session, league, open_match)
+    for round_input in data.rounds:
+        round_input.golfer_playing_handicap = None
+
+    result = matches_service.post_rounds(session, data)
+
+    assert {r.golfer_playing_handicap for r in result.rounds} == {4}
+
+
+def test_post_rounds_without_any_playing_handicap(
+    league: League, open_match: Match, session: Session
+):
+    golfer = session.get(Golfer, league.away_golfer_id)
+    golfer.handicap_index = None
+    session.add(golfer)
+    session.commit()
+    data = match_input(session, league, open_match)
+    data.rounds[1].golfer_playing_handicap = None
+
+    with pytest.raises(ValidationError, match="Cannot score the round for Away Golfer"):
+        matches_service.post_rounds(session, data)
