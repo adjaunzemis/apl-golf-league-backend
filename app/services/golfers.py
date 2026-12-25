@@ -9,10 +9,18 @@ from sqlmodel import Session
 
 from app.database import golfers as db_golfers
 from app.database import rounds as db_rounds
+from app.database import seasons as db_seasons
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.composite import GolferData
-from app.models.golfer import Golfer, GolferCreate, GolferStatistics, GolferUpdate
+from app.models.golfer import (
+    Golfer,
+    GolferCreate,
+    GolferListItem,
+    GolferStatistics,
+    GolferUpdate,
+)
 from app.services import handicaps as handicaps_service
+from app.utilities.dates import LEAGUE_TIMEZONE, utc_now
 from app.utilities.golfer_statistics import add_round
 
 NAME_MIN_LENGTH = 3
@@ -189,6 +197,19 @@ def delete_golfer(session: Session, golfer_id: int) -> None:
     if db_golfers.delete_golfer(session=session, golfer_id=golfer_id) is None:
         raise NotFoundError("Golfer not found")
     session.commit()
+
+
+def list_golfers(session: Session, year: int | None = None) -> list[GolferListItem]:
+    """Every golfer, each saying whether they're active in the year: by default
+    the active season's, or this year's when no season is active (#485)."""
+    if year is None:
+        season = db_seasons.get_active_season(session)
+        year = season.year if season else utc_now().astimezone(LEAGUE_TIMEZONE).year
+    active = db_golfers.get_active_ids(session, year)
+    return [
+        GolferListItem(**golfer.model_dump(), active=golfer.id in active)
+        for golfer in db_golfers.get_all(session)
+    ]
 
 
 def get_golfers_data(

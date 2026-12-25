@@ -63,6 +63,13 @@ class GolferRead(GolferBase):
     id: int
 
 
+class GolferListItem(GolferRead):
+    """A golfer in the league's golfer list, with whether they're active in
+    the season asked for (#485)."""
+
+    active: bool = False
+
+
 class GolferStatisticsOLD(APLGLBaseModel):
     num_rounds: int = 0
     num_holes: int = 0
