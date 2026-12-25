@@ -267,6 +267,7 @@ CREATE_ENDPOINTS = {
     "/free-agents/flight/",
     "/free-agents/tournament/",
     "/golfers/",
+    "/highlights/",
     "/handicaps/qualifying-score/official-index",
     "/handicaps/qualifying-score/round",
     "/matches/",

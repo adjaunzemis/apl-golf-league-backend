@@ -15,6 +15,7 @@ from app.dependencies import (
     get_sql_db_session,
 )
 from app.models.user import User
+from tests.highlight_fixtures import highlights, seasons  # noqa: F401 (shared fixtures)
 from tests.league_fixture import league  # noqa: F401 (shared fixture)
 
 # Set TEST_DATABASE_URL (e.g. postgresql+psycopg://user:password@localhost/test)
