@@ -20,6 +20,7 @@ from app.models.flight import (
 from app.models.match import MatchCreate, MatchSummary
 from app.models.team import Team
 from app.services import divisions as divisions_service
+from app.services import highlights as highlights_service
 from app.utilities.golfer_statistics import add_round
 
 
@@ -93,7 +94,14 @@ def update_flight(
         owner="flight",
     )
     # TODO: Validate flight data (e.g. division tees against flight home-course tees)
-    return _save_flight(session, flight_data.model_copy(update={"id": flight_id}))
+    flight_db = db_flights.upsert_flight(
+        session, flight_data.model_copy(update={"id": flight_id})
+    )
+    # Becoming a playoff flight, or no longer one, changes its highlights (#487)
+    highlights_service.refresh_flight_highlights(session, flight_id)
+    session.commit()
+    session.refresh(flight_db)
+    return flight_db
 
 
 def delete_flight(session: Session, flight_id: int) -> None:
@@ -143,6 +151,8 @@ def set_seeds(
     db_flights.set_seeds(
         session, flight_id, {entry.team_id: entry.seed for entry in seeds}
     )
+    # Upsets depend on the seeds (#487)
+    highlights_service.refresh_flight_highlights(session, flight_id)
     session.commit()
     return db_flights.get_teams(session=session, flight_id=flight_id)
 

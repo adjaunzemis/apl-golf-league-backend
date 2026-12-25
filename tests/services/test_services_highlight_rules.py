@@ -145,3 +145,143 @@ def test_tournaments_get_hole_highlights_only():
     )
     assert kinds(planned) == [HighlightKind.EAGLE]
     assert planned[0].tournament_id == 3 and planned[0].flight_id is None
+
+
+# --- Playoff flights (#487) -----------------------------------------------------
+
+
+def playoff_match(
+    match_id: int, home: float | None, away: float | None, **values
+) -> MatchFacts:
+    """A semifinal between seed 1 (home) and seed 4 (away)."""
+    defaults = dict(
+        home_team_name="Aces",
+        away_team_name="Bogeys",
+        home_seed=1,
+        away_seed=4,
+    )
+    week = values.pop("week", 1)
+    return match(match_id, week, home, away, **{**defaults, **values})
+
+
+def playoff(matches: list[MatchFacts]):
+    return rules.playoff_highlights(matches, year=2024, flight_id=7)
+
+
+def test_an_upset():
+    planned = playoff([playoff_match(1, 4, 7)])
+    assert kinds(planned) == [HighlightKind.UPSET]
+    upset = planned[0]
+    assert (upset.team_id, upset.match_id, upset.week) == (2, 1, 1)
+    assert upset.occurred_on == date(2024, 5, 1)
+    assert upset.details == {
+        "score": 7,
+        "opponent_score": 4,
+        "margin": 3,
+        "seed": 4,
+        "opponent_seed": 1,
+        "opponent_team_id": 1,
+        "opponent_name": "Aces",
+    }
+    assert upset.dedupe_key == "playoff:match:1"
+
+
+def test_a_close_upset_is_an_upset():
+    assert kinds(playoff([playoff_match(1, 5, 6)])) == [HighlightKind.UPSET]
+
+
+def test_an_expected_win_is_no_highlight():
+    assert playoff([playoff_match(1, 8, 3)]) == []
+
+
+def test_a_close_expected_win():
+    planned = playoff([playoff_match(1, 6, 5)])
+    assert kinds(planned) == [HighlightKind.CLOSE_WIN]
+    assert planned[0].team_id == 1
+    assert planned[0].details["margin"] == 1
+
+
+def test_close_is_one_point_or_less():
+    assert kinds(playoff([playoff_match(1, 5.75, 5.25)])) == [HighlightKind.CLOSE_WIN]
+    assert playoff([playoff_match(1, 6.5, 4.5)]) == []
+
+
+def test_without_seeds_only_close_wins():
+    assert playoff([playoff_match(1, 4, 7, home_seed=None)]) == []
+    assert kinds(playoff([playoff_match(1, 5, 6, away_seed=None)])) == [
+        HighlightKind.CLOSE_WIN
+    ]
+
+
+def test_a_tie_a_forfeit_and_an_unplayed_match_are_none():
+    assert (
+        playoff(
+            [
+                playoff_match(1, 5.5, 5.5),
+                playoff_match(2, 0, 11, has_rounds=False),
+                playoff_match(3, None, None),
+            ]
+        )
+        == []
+    )
+
+
+def test_regular_flights_get_no_playoff_highlights():
+    matches = [playoff_match(1, 4, 7), playoff_match(2, 6, 5)]
+    assert rules.flight_highlights([], matches, year=2024, flight_id=7) == []
+    assert kinds(
+        rules.flight_highlights([], matches, year=2024, flight_id=7, playoff_weeks=3)
+    ) == [HighlightKind.UPSET, HighlightKind.CLOSE_WIN]
+
+
+def test_playoff_flights_keep_the_other_highlights():
+    """Low rounds, eagles and streaks work in a playoff flight too: it's a flight."""
+    rounds = [round_facts(1, [(4, 2), (4, 4)]), round_facts(2, [(4, 5), (4, 5)])]
+    matches = [playoff_match(i, 8, 3, week=i) for i in range(1, 4)]
+    planned = rules.flight_highlights(
+        rounds, matches, year=2024, flight_id=7, playoff_weeks=3
+    )
+    assert sorted(kinds(planned)) == sorted(
+        [
+            HighlightKind.EAGLE,
+            HighlightKind.LOW_GROSS_ROUND,
+            HighlightKind.LOW_NET_ROUND,
+            HighlightKind.WIN_STREAK,
+        ]
+    )
+
+
+def test_playoff_rounds_are_named_from_the_last_week():
+    assert [rules.playoff_round(week, 4) for week in (1, 2, 3, 4, None)] == [
+        None,
+        None,
+        "Semifinals",
+        "Final",
+        None,
+    ]
+    assert [rules.playoff_round(week, 2) for week in (1, 2)] == ["Semifinals", "Final"]
+    assert rules.playoff_round(1, 1) == "Final"
+
+
+def test_playoff_highlights_name_their_round():
+    """A 3-week playoff: week 1 is the quarterfinals (no name), 2 the semifinals, 3 the final."""
+    matches = [
+        playoff_match(1, 4, 7, week=1),  # an upset
+        playoff_match(2, 6, 5, week=2),  # a close win
+        playoff_match(3, 6, 5, week=3),
+    ]
+    rounds = [round_facts(1, [(4, 2)], week=3, match_id=3)]  # an eagle in the final
+    planned = rules.flight_highlights(
+        rounds, matches, year=2024, flight_id=7, playoff_weeks=3
+    )
+    named = {(p.kind, p.week): p.details.get("round") for p in planned}
+    assert named[(HighlightKind.UPSET, 1)] is None
+    assert named[(HighlightKind.CLOSE_WIN, 2)] == "Semifinals"
+    assert named[(HighlightKind.CLOSE_WIN, 3)] == "Final"
+    assert named[(HighlightKind.EAGLE, 3)] == "Final"
+
+
+def test_regular_flights_name_no_rounds():
+    rounds = [round_facts(1, [(4, 2)], week=3)]
+    planned = rules.flight_highlights(rounds, [], year=2024, flight_id=7)
+    assert "round" not in planned[0].details

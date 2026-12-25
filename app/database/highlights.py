@@ -2,9 +2,11 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 
 from sqlalchemy import func
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, desc, select
 
 from app.models.flight import Flight
+from app.models.flight_team_link import FlightTeamLink
 from app.models.golfer import Golfer
 from app.models.highlight import (
     Highlight,
@@ -128,6 +130,12 @@ def get_flight_year(session: Session, flight_id: int) -> int | None:
     return flight.year if flight else None
 
 
+def get_playoff_weeks(session: Session, flight_id: int) -> int | None:
+    """A playoff flight's number of weeks; None for any other flight."""
+    flight = session.get(Flight, flight_id)
+    return flight.weeks if flight and flight.is_playoff else None
+
+
 def get_tournament_year(session: Session, tournament_id: int) -> int | None:
     tournament = session.get(Tournament, tournament_id)
     return tournament.year if tournament else None
@@ -233,9 +241,30 @@ def get_flight_match_facts(session: Session, flight_id: int) -> list[MatchFacts]
         .group_by(MatchRoundLink.match_id)
         .subquery()
     )
+    home_team, away_team = aliased(Team), aliased(Team)
+    home_link, away_link = aliased(FlightTeamLink), aliased(FlightTeamLink)
     rows = session.exec(
-        select(Match, posted.c.played)
+        select(
+            Match,
+            posted.c.played,
+            home_team.name,
+            away_team.name,
+            home_link.seed,
+            away_link.seed,
+        )
         .outerjoin(posted, posted.c.match_id == Match.id)
+        .join(home_team, home_team.id == Match.home_team_id)
+        .join(away_team, away_team.id == Match.away_team_id)
+        .outerjoin(
+            home_link,
+            (home_link.flight_id == Match.flight_id)
+            & (home_link.team_id == Match.home_team_id),
+        )
+        .outerjoin(
+            away_link,
+            (away_link.flight_id == Match.flight_id)
+            & (away_link.team_id == Match.away_team_id),
+        )
         .where(Match.flight_id == flight_id)
     ).all()
     return [
@@ -248,8 +277,12 @@ def get_flight_match_facts(session: Session, flight_id: int) -> list[MatchFacts]
             away_score=match.away_score,
             has_rounds=played is not None,
             played_on=_league_date(played) if played is not None else None,
+            home_team_name=home_name,
+            away_team_name=away_name,
+            home_seed=home_seed,
+            away_seed=away_seed,
         )
-        for match, played in rows
+        for match, played, home_name, away_name, home_seed, away_seed in rows
     ]
 
 
