@@ -11,6 +11,7 @@ from app.models.payment_order import (
     PaymentOrderItem,
     PaymentOrderKind,
     PaymentOrderStatus,
+    PaymentOrderUpdate,
 )
 
 NOW = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
@@ -114,3 +115,70 @@ def test_deleting_a_payment_record_keeps_the_item(session: Session, golfers):
     (item,) = db_payment_orders.get_payment_order_items(session, order.id)
     session.refresh(item)
     assert item.league_dues_payment_id is None
+
+
+def test_get_payment_order_for_update(session: Session, golfers):
+    order = db_payment_orders.create_payment_order(session, new_order(), [])
+
+    found = db_payment_orders.get_payment_order_by_paypal_id(
+        session, "ORDER-1", for_update=True
+    )
+
+    assert found.id == order.id
+
+
+def test_update_payment_order(session: Session, golfers):
+    order = db_payment_orders.create_payment_order(session, new_order(), [])
+
+    updated = db_payment_orders.update_payment_order(
+        session,
+        order.id,
+        PaymentOrderUpdate(
+            status=PaymentOrderStatus.RECORDED,
+            capture_id="CAPTURE-1",
+            captured_amount=60.0,
+            payer_email="pat@example.com",
+        ),
+    )
+
+    assert updated.status == PaymentOrderStatus.RECORDED
+    assert (updated.capture_id, updated.captured_amount) == ("CAPTURE-1", 60.0)
+    assert updated.payer_email == "pat@example.com"
+    assert updated.payer_name is None  # unset fields keep their value
+    assert updated.currency == "USD"
+
+
+def test_update_payment_order_not_found(session: Session):
+    assert (
+        db_payment_orders.update_payment_order(
+            session, 999999, PaymentOrderUpdate(status=PaymentOrderStatus.FAILED)
+        )
+        is None
+    )
+
+
+def test_set_item_league_dues_payment(session: Session, golfers):
+    record = LeagueDuesPayment(
+        golfer_id=golfers[0].id,
+        year=2026,
+        type=LeagueDuesType.TOURNAMENT_ONLY_DUES,
+        amount_due=20.0,
+    )
+    session.add(record)
+    order = db_payment_orders.create_payment_order(
+        session, new_order(), new_items(golfers)
+    )
+    session.commit()
+    item_id = db_payment_orders.get_payment_order_items(session, order.id)[0].id
+
+    item = db_payment_orders.set_item_league_dues_payment(session, item_id, record.id)
+
+    assert item.league_dues_payment_id == record.id
+    session.rollback()  # not committed
+    session.expire_all()
+    items = db_payment_orders.get_payment_order_items(session, order.id)
+    assert [i.league_dues_payment_id for i in items] == [None, None]
+
+
+def test_set_item_league_dues_payment_not_found(session: Session):
+    assert db_payment_orders.set_item_league_dues_payment(session, 999999, 1) is None

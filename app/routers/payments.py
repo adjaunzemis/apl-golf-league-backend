@@ -95,6 +95,29 @@ def create_paypal_order(
     return payments_service.create_paypal_order(session, paypal, order)
 
 
+@router.post("/paypal/orders/{order_id}/capture", response_model=PaymentOrderRead)
+def capture_paypal_order(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    paypal: PayPalClient = Depends(get_paypal_client),
+    order_id: str,
+) -> PaymentOrderRead:
+    """Captures a PayPal order the payer approved, and records the payments.
+    Call it from the PayPal buttons' `onApprove`. Calling it again returns the
+    same receipt. No login (Q6 in #505).
+
+    - 200 with `status` RECORDED: paid and on record. CAPTURED_NOT_RECORDED:
+      paid, but the treasurer has to record it (quote `order_id`). PENDING:
+      PayPal holds the money for now.
+    - 409 when nothing was charged: an item changed since the order was
+      created, PayPal hasn't approved it, or PayPal declined the payment
+      method (the detail then contains INSTRUMENT_DECLINED: restart the
+      PayPal flow).
+    - 502 if PayPal failed. The detail says whether to try again.
+    """
+    return payments_service.capture_paypal_order(session, paypal, order_id)
+
+
 @router.get("/dues/amounts", response_model=list[LeagueDuesRead])
 def read_league_dues_amounts_for_year(
     *, session: Session = Depends(get_sql_db_session), year: int

@@ -78,6 +78,24 @@ class PaymentOrder(APLGLBaseModel, table=True):
     updated_at: datetime = Field(
         sa_column=Column(DateTime(timezone=True), nullable=False)
     )
+    # From PayPal's capture response (#380)
+    capture_id: str | None = Field(default=None, description="PayPal's capture id")
+    captured_amount: float | None = None
+    captured_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    payer_name: str | None = None
+    payer_email: str | None = None
+
+
+class PaymentOrderUpdate(APLGLBaseModel):
+    status: PaymentOrderStatus | None = None
+    updated_at: datetime | None = None
+    capture_id: str | None = None
+    captured_amount: float | None = None
+    captured_at: datetime | None = None
+    payer_name: str | None = None
+    payer_email: str | None = None
 
 
 class PaymentOrderItem(APLGLBaseModel, table=True):
@@ -176,7 +194,12 @@ class PaymentOrderItemRead(APLGLBaseModel):
 
 
 class PaymentOrderRead(APLGLBaseModel):
-    """`order_id` is PayPal's: return it from the PayPal buttons' `createOrder`."""
+    """`order_id` is PayPal's: return it from the PayPal buttons' `createOrder`.
+
+    After capture, `status` says what happened: `RECORDED` (paid and on
+    record), `CAPTURED_NOT_RECORDED` (paid, but the treasurer has to record
+    it: quote `order_id`), or `PENDING` (PayPal holds the money for now).
+    """
 
     order_id: str
     kind: PaymentOrderKind
@@ -186,3 +209,5 @@ class PaymentOrderRead(APLGLBaseModel):
     currency: str
     status: PaymentOrderStatus
     items: list[PaymentOrderItemRead]
+    captured_amount: float | None = None
+    captured_at: datetime | None = None
