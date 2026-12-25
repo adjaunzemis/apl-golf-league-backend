@@ -163,6 +163,22 @@ class MatchPreviewRound(APLGLBaseModel):
     is_valid: bool
 
 
+class MatchProgress(APLGLBaseModel):
+    """The match so far, from the holes every golfer has a valid score on
+    (#488). The total net points are decided only at the end, so they aren't
+    in the hole points; the net totals show who leads it."""
+
+    holes_complete: list[int] = Field(
+        description="Numbers of the holes every golfer has a valid score on"
+    )
+    home_hole_points: float
+    away_hole_points: float
+    home_net_total: int = Field(
+        description="Home team net over the complete holes, with team strokes"
+    )
+    away_net_total: int
+
+
 class MatchPreview(APLGLBaseModel):
     """What posting the rounds would give, without saving them (#434).
 
@@ -182,6 +198,11 @@ class MatchPreview(APLGLBaseModel):
     away_score: float | None = None
     winner: MatchHoleWinner | None = None
     winner_team_id: int | None = None
+    progress: MatchProgress | None = Field(
+        default=None,
+        description="The match so far; None if the rounds can't be scored as a "
+        "match or a golfer has no handicap index (#488)",
+    )
 
 
 class ScorecardGolfer(APLGLBaseModel):
