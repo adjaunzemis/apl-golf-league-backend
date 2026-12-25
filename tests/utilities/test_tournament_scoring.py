@@ -90,3 +90,42 @@ def test_team_round_waits_for_every_score():
     )
     assert [h.gross_score for h in team.holes] == [3, None]
     assert team.gross_score is None
+
+
+def test_team_round_so_far():
+    """The team score so far counts only holes with a team score (#488), in
+    any order."""
+    team = tournament_scoring.team_round(
+        1,
+        2,
+        [scored([0, 5, 4], [0, 4, 4]), scored([3, 0, 5], [3, 0, 4])],
+        1,
+    )
+    assert team.holes_complete == [3]
+    assert (team.par_so_far, team.gross_score_so_far, team.net_score_so_far) == (
+        4,
+        4,
+        4,
+    )
+    assert team.gross_score is None
+
+
+def test_team_round_so_far_without_scores():
+    team = tournament_scoring.team_round(1, 2, [scored([0, 0], [0, 0])], None)
+    assert team.holes_complete == []
+    assert (team.par_so_far, team.gross_score_so_far, team.net_score_so_far) == (
+        0,
+        0,
+        0,
+    )
+
+
+def test_team_round_so_far_complete():
+    team = tournament_scoring.team_round(
+        1, 2, [scored([5, 4], [4, 4]), scored([3, 6], [3, 5])], 1
+    )
+    assert team.holes_complete == [1, 2]
+    assert (team.gross_score_so_far, team.net_score_so_far) == (
+        team.gross_score,
+        team.net_score,
+    )

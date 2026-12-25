@@ -56,6 +56,7 @@ def team_round(
             )
         )
     complete = bool(holes) and all(h.gross_score is not None for h in holes)
+    scored = [h for h in holes if h.gross_score is not None]
     return TournamentTeamRound(
         team_id=team_id,
         track_id=track_id,
@@ -63,4 +64,8 @@ def team_round(
         holes=holes,
         gross_score=sum(h.gross_score for h in holes) if complete else None,
         net_score=sum(h.net_score for h in holes) if complete else None,
+        holes_complete=[h.number for h in scored],
+        par_so_far=sum(h.par for h in scored),
+        gross_score_so_far=sum(h.gross_score for h in scored),
+        net_score_so_far=sum(h.net_score for h in scored),
     )
