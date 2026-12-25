@@ -18,6 +18,8 @@ from app.models.handicap import (
     GolferHandicapIndex,
     HandicapIndexData,
     HandicapUpdateStarted,
+    ScorecardPreview,
+    ScorecardPreviewInput,
     ScoringRecordRound,
     TeePlayingHandicaps,
 )
@@ -220,6 +222,17 @@ def get_playing_handicaps(
     return handicaps_service.get_playing_handicaps(
         session, tee_id, golfer_ids, date_played or utc_now()
     )
+
+
+@router.post("/scorecard-preview", response_model=ScorecardPreview)
+def preview_scorecard(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    preview_input: ScorecardPreviewInput,
+):
+    """Strokes for a printed card of any one to four golfers, each on their own
+    tee, optionally split into two sides (#489). Nothing is saved."""
+    return handicaps_service.preview_scorecard(session, preview_input)
 
 
 @router.get("/{golfer_id}", response_model=GolferHandicapIndex)

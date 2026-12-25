@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Literal
 
 from sqlmodel import Field, Relationship
 
@@ -105,6 +106,63 @@ class GolferPlayingHandicap(APLGLBaseModel):
         description="None without an established handicap index"
     )
     holes: list[HolePlayingInfo]
+
+
+ScorecardSide = Literal["A", "B"]
+
+
+class ScorecardPreviewGolferInput(APLGLBaseModel):
+    """A golfer on a scorecard preview (#489), on their own tee."""
+
+    golfer_id: int
+    tee_id: int
+    playing_handicap: int | None = Field(
+        default=None,
+        ge=-10,
+        le=54,
+        description="Replaces the calculated playing handicap, e.g. one typed in",
+    )
+    side: ScorecardSide | None = Field(
+        default=None, description="Give every golfer a side, or none"
+    )
+
+
+class ScorecardPreviewInput(APLGLBaseModel):
+    """One to four golfers from anywhere in the league, for a printed card."""
+
+    date_played: datetime
+    golfers: list[ScorecardPreviewGolferInput] = Field(min_length=1, max_length=4)
+
+
+class ScorecardPreviewGolfer(GolferPlayingHandicap):
+    """A golfer's strokes on a preview. `playing_handicap` is the one used: the
+    one given, or else the calculated one, which is returned as well."""
+
+    tee_id: int
+    tee_name: str
+    side: ScorecardSide | None = None
+    calculated_playing_handicap: int | None = Field(
+        description="From the handicap index; None without one"
+    )
+
+
+class ScorecardSideHole(APLGLBaseModel):
+    """Each side's team strokes on a hole, as in a match."""
+
+    number: int
+    side_a_strokes: int
+    side_b_strokes: int
+
+
+class ScorecardPreview(APLGLBaseModel):
+    """Strokes for a printed card of any golfers; nothing is saved (#489)."""
+
+    date_played: datetime
+    track_id: int
+    golfers: list[ScorecardPreviewGolfer]
+    side_holes: list[ScorecardSideHole] = Field(
+        default_factory=list, description="Empty without sides"
+    )
 
 
 class TeePlayingHandicaps(APLGLBaseModel):
