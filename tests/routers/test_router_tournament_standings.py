@@ -155,10 +155,10 @@ def test_standings_without_format(
         ({"bestball": 1}, 12, 11, 10),
         ({"bestball": 2}, 24, 25, 24),
         ({"scramble": True}, 12, 11, 10),
-        ({}, 12, 41, 38),  # every score counts
+        ({}, 12, 41, 38),  # every score counts (the standings list no teams)
     ],
 )
-def test_read_team_rounds_matches_standings(
+def test_read_team_rounds(
     league: League,
     session: Session,
     client_unauthorized: TestClient,
