@@ -283,6 +283,10 @@ def post_rounds(
     or the flight is locked (unless allow_locked_flight, for an admin
     correcting scores).
     """
+    if any(r.playing_handicap_override is not None for r in match_input.rounds):
+        raise ValidationError(
+            "Playing handicaps can't be overridden for flight matches"
+        )
     match_db = _get_match_for_input(session, match_input)
     flight_db = db_flights.get_by_id(session, match_db.flight_id)
     if flight_db.locked and not allow_locked_flight:

@@ -1,5 +1,6 @@
 """Tournament rules: saving tournaments, posting rounds, and handicaps."""
 
+import math
 from datetime import datetime, timezone
 
 from loguru import logger
@@ -17,8 +18,16 @@ from app.exceptions import (
 )
 from app.models.composite import TournamentData
 from app.models.golfer import Golfer, TeamGolferStatistics
-from app.models.hole_result import HoleResult
-from app.models.round import Round, RoundSummary, RoundType, ScoringType
+from app.models.hole import Hole
+from app.models.hole_result import HoleResult, HoleResultValidationRequest
+from app.models.round import (
+    Round,
+    RoundSummary,
+    RoundType,
+    RoundValidationRequest,
+    ScoringType,
+)
+from app.models.tee import Tee
 from app.models.tournament import (
     Tournament,
     TournamentCreate,
@@ -31,7 +40,9 @@ from app.models.tournament import (
     TournamentTeamHandicapData,
 )
 from app.services import divisions as divisions_service
+from app.services import handicaps as handicaps_service
 from app.services import rounds as rounds_service
+from app.services import scoring as scoring_service
 from app.services.handicaps import get_handicap_index_data
 from app.utilities import tournament_scoring
 from app.utilities.golfer_statistics import add_round
@@ -130,9 +141,12 @@ def post_rounds(
     golfers already have exactly that round on the tee is skipped, so posting
     again changes nothing; one that puts a golfer in a second round on the tee
     raises ConflictError. All rounds are committed together, so an error leaves
-    nothing behind. Raises NotFoundError for a missing record, ValidationError
-    for a round without golfers or listing one twice, and ConflictError if
-    the tournament is locked.
+    nothing behind. Playing handicaps are computed on the server (#431, D4):
+    a submitted one that differs is logged and ignored, but a round's
+    playing_handicap_override (set by hand by the tournament scorer) is used. Raises NotFoundError
+    for a missing record, ValidationError for a round without golfers, listing
+    one twice or with more than 4, or with a hole score outside 1 to the
+    maximum strokes (D5), and ConflictError if the tournament is locked.
     """
     ahs = get_handicap_system_for_year(tournament_input.date_played.year)
     tournament_db = db_tournaments.get_by_id(session, tournament_input.tournament_id)
@@ -151,10 +165,10 @@ def post_rounds(
             raise ValidationError(
                 f"Round for team (id={round_input.team_id}) has no golfers"
             )
-        if round_input.golfer_playing_handicap is None:
-            # The server computes tournament handicaps from #436
+        if len(round_input.golfer_ids) > MAX_ROUND_GOLFERS:
             raise ValidationError(
-                f"Round for team (id={round_input.team_id}) needs a playing handicap"
+                f"Round for team (id={round_input.team_id}) has "
+                f"{len(round_input.golfer_ids)} golfers; at most {MAX_ROUND_GOLFERS}"
             )
         if len(set(round_input.golfer_ids)) != len(round_input.golfer_ids):
             raise ValidationError(
@@ -175,6 +189,62 @@ def post_rounds(
             raise NotFoundError(f"Tee (id={round_input.tee_id}) not found")
         if _round_already_posted(session, tournament_db, tee_db.id, golfers_db):
             continue
+
+        playing_handicap = tournament_playing_handicap(
+            tournament_db,
+            golfers_db,
+            tee_db,
+            db_courses.get_holes_by_tee_id(session, tee_db.id),
+            tournament_input.date_played,
+        )
+        submitted = round_input.golfer_playing_handicap
+        if round_input.playing_handicap_override is not None:
+            logger.info(
+                f"Tournament (id={tournament_db.id}): playing handicap for "
+                f"{_names(golfers_db)} set to {round_input.playing_handicap_override} "
+                f"(computed {playing_handicap})"
+            )
+            playing_handicap = round_input.playing_handicap_override
+        elif submitted is not None and submitted != playing_handicap:
+            logger.warning(
+                f"Tournament (id={tournament_db.id}): submitted playing handicap "
+                f"{submitted} for {_names(golfers_db)} differs from computed "
+                f"{playing_handicap}; saving computed"
+            )
+
+        holes_db = []
+        for hole_result_input in round_input.holes:
+            hole_db = db_courses.get_hole(session, hole_result_input.hole_id)
+            if not hole_db:
+                raise NotFoundError(f"Hole (id={hole_result_input.hole_id}) not found")
+            holes_db.append(hole_db)
+        scored = scoring_service.validate_round(
+            RoundValidationRequest(
+                date_played=tournament_input.date_played,
+                course_handicap=playing_handicap,
+                holes=sorted(
+                    (
+                        HoleResultValidationRequest(
+                            number=hole_db.number,
+                            par=hole_db.par,
+                            stroke_index=hole_db.stroke_index,
+                            gross_score=hole_input.gross_score,
+                        )
+                        for hole_db, hole_input in zip(
+                            holes_db, round_input.holes, strict=True
+                        )
+                    ),
+                    key=lambda h: h.number,
+                ),
+            )
+        )
+        if not scored.is_valid:
+            holes = ", ".join(
+                f"hole {h.number} ({h.gross_score}, allowed 1-{h.max_gross_score})"
+                for h in scored.holes
+                if not h.is_valid
+            )
+            raise ValidationError(f"Invalid scores for {_names(golfers_db)}: {holes}")
 
         round_db = db_rounds.create_round(
             session,
@@ -199,19 +269,16 @@ def post_rounds(
                 session,
                 round_id=round_db.id,
                 golfer_id=golfer_db.id,
-                playing_handicap=round_input.golfer_playing_handicap,
+                playing_handicap=playing_handicap,
             )
 
-        for hole_result_input in round_input.holes:
-            hole_db = db_courses.get_hole(session, hole_result_input.hole_id)
-            if not hole_db:
-                raise NotFoundError(f"Hole (id={hole_result_input.hole_id}) not found")
+        for hole_db, hole_result_input in zip(holes_db, round_input.holes, strict=True):
             score = rounds_service.score_hole(
                 ahs,
                 par=hole_db.par,
                 stroke_index=hole_db.stroke_index,
                 gross_score=hole_result_input.gross_score,
-                playing_handicap=round_input.golfer_playing_handicap,
+                playing_handicap=playing_handicap,
             )
             db_rounds.add_hole_result(
                 session,
@@ -263,7 +330,44 @@ def compute_team_handicap_scramble(handicaps: list[int]) -> int:
             sorted_handicaps[3],
         ]
 
-    return round(0.25 * hcp_a + 0.20 * hcp_b + 0.15 * hcp_c + 0.10 * hcp_d)
+    # Half up, like every playing handicap (#431, D2)
+    return math.floor(0.25 * hcp_a + 0.20 * hcp_b + 0.15 * hcp_c + 0.10 * hcp_d + 0.5)
+
+
+MAX_ROUND_GOLFERS = 4
+
+
+def tournament_playing_handicap(
+    tournament: Tournament,
+    golfers: list[Golfer],
+    tee: Tee,
+    holes: list[Hole],
+    date_played: datetime,
+) -> int:
+    """The playing handicap for a tournament round on one tee (#431, D4).
+
+    Each golfer plays to round_half_up(allowance x course handicap on the
+    tee), with the allowance for the format (0.7 in a shamble). A golfer
+    without an index plays as scratch (0). A round for a group (a scramble)
+    uses the USGA weighting of its golfers' handicaps.
+    """
+    allowance = get_handicap_system_for_year(date_played.year).get_handicap_allowance(
+        is_shamble=bool(tournament.shamble)
+    )
+    handicaps = [
+        handicaps_service.playing_handicap_on_tee(
+            golfer, tee, holes, date_played, allowance=allowance
+        )
+        or 0
+        for golfer in golfers
+    ]
+    if len(handicaps) == 1:
+        return handicaps[0]
+    return compute_team_handicap_scramble(handicaps)
+
+
+def _names(golfers: list[Golfer]) -> str:
+    return " and ".join(golfer.name for golfer in golfers)
 
 
 def _round_already_posted(
