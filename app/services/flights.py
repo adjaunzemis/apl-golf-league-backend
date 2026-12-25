@@ -13,7 +13,9 @@ from app.models.flight import (
     Flight,
     FlightCreate,
     FlightGolferStatistics,
+    FlightSeed,
     FlightStatistics,
+    FlightTeam,
 )
 from app.models.match import MatchCreate, MatchSummary
 from app.models.team import Team
@@ -109,6 +111,40 @@ def _save_flight(session: Session, flight_data: FlightCreate) -> Flight:
     session.commit()
     session.refresh(flight_db)
     return flight_db
+
+
+def set_seeds(
+    session: Session, flight_id: int, seeds: list[FlightSeed]
+) -> list[FlightTeam]:
+    """Replaces a playoff flight's seeds (#486); a team left out gets none.
+
+    Raises NotFoundError if the flight doesn't exist, and ValidationError if it
+    isn't a playoff flight, a team is listed twice or isn't in the flight, or
+    two teams share a seed; nothing is saved then.
+    """
+    flight_db = db_flights.get_by_id(session, flight_id)
+    if flight_db is None:
+        raise NotFoundError("Flight not found")
+    if not flight_db.is_playoff:
+        raise ValidationError("Only playoff flights have seeds")
+    team_ids = [entry.team_id for entry in seeds]
+    if len(set(team_ids)) != len(team_ids):
+        raise ValidationError("A team can only have one seed")
+    numbers = [entry.seed for entry in seeds]
+    if len(set(numbers)) != len(numbers):
+        raise ValidationError("Two teams can't share a seed")
+    flight_team_ids = {
+        link.team_id for link in db_flights.get_team_links(session, flight_id)
+    }
+    outside = [team_id for team_id in team_ids if team_id not in flight_team_ids]
+    if outside:
+        raise ValidationError(f"Team id={outside[0]} isn't in this flight")
+
+    db_flights.set_seeds(
+        session, flight_id, {entry.team_id: entry.seed for entry in seeds}
+    )
+    session.commit()
+    return db_flights.get_teams(session=session, flight_id=flight_id)
 
 
 def move_team(session: Session, team_id: int, flight_id: int) -> Team:

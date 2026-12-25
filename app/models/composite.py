@@ -66,6 +66,7 @@ class FlightTeamWithMatchData(APLGLBaseModel):
 
 class FlightTeamReadWithGolfers(TeamRead):
     flight_id: int
+    seed: int | None = None
     golfers: list[GolferTeamData]
 
 
@@ -94,6 +95,7 @@ class FlightData(APLGLBaseModel):
     weeks: int | None = None
     tee_times: str | None = None
     locked: bool = False
+    is_playoff: bool = False
     divisions: list[DivisionData] = Field(default_factory=list)
     teams: list[FlightTeamReadWithGolfers] = Field(default_factory=list)
     matches: list[MatchSummary] = Field(default_factory=list)

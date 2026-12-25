@@ -187,6 +187,27 @@ def test_move_team(movable: dict, session: Session, client_admin: TestClient):
     }
 
 
+def test_move_team_drops_its_seed(
+    movable: dict, session: Session, client_admin: TestClient
+):
+    """A seed is a team's place in one flight (#486), so it doesn't move."""
+    link = session.exec(
+        select(FlightTeamLink).where(FlightTeamLink.team_id == movable["team_id"])
+    ).one()
+    link.seed = 1
+    session.commit()
+
+    response = move(client_admin, movable["team_id"], movable["flight_id"])
+
+    assert response.status_code == status.HTTP_200_OK
+    session.rollback()
+    session.expire_all()
+    link = session.exec(
+        select(FlightTeamLink).where(FlightTeamLink.team_id == movable["team_id"])
+    ).one()
+    assert (link.flight_id, link.seed) == (movable["flight_id"], None)
+
+
 def test_move_team_unauthorized(movable: dict, client_non_admin: TestClient):
     response = move(client_non_admin, movable["team_id"], movable["flight_id"])
     assert response.status_code == status.HTTP_403_FORBIDDEN
