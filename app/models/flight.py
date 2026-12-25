@@ -28,6 +28,7 @@ class FlightBase(APLGLBaseModel):
     weeks: int
     tee_times: str | None = None
     locked: bool = False
+    is_playoff: bool = False
 
 
 class Flight(FlightBase, table=True):
@@ -56,6 +57,7 @@ class FlightUpdate(APLGLBaseModel):
     weeks: int | None = None
     tee_times: str | None = None
     locked: bool | None = None
+    is_playoff: bool | None = None
 
 
 class FlightRead(FlightBase):
@@ -77,6 +79,7 @@ class FlightInfo(APLGLBaseModel):
     start_date: str
     weeks: int
     tee_times: str | None = None
+    is_playoff: bool = False
     num_teams: int
 
 
@@ -93,7 +96,15 @@ class FlightTeam(APLGLBaseModel):
     flight_id: int
     team_id: int
     name: str
+    seed: int | None = None
     golfers: list[FlightGolfer] = Field(default_factory=list)
+
+
+class FlightSeed(APLGLBaseModel):
+    """A team's seed in a playoff flight (#486)."""
+
+    team_id: int
+    seed: int = Field(ge=1)
 
 
 class FlightStandingsTeam(APLGLBaseModel):

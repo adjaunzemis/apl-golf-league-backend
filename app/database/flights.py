@@ -71,6 +71,7 @@ def get_info(session: Session, flight_id: int) -> FlightInfo:
         start_date=flight.start_date.astimezone().replace(microsecond=0).isoformat(),
         weeks=flight.weeks,
         tee_times=flight.tee_times,
+        is_playoff=flight.is_playoff,
         num_teams=len(teams),
     )
 
@@ -125,7 +126,7 @@ def get_divisions(session: Session, flight_id: int) -> list[FlightDivision]:
 
 def get_teams(session: Session, flight_id: int) -> list[FlightTeam]:
     results = session.exec(
-        select(Team, Golfer, TeamGolferLink, Division)
+        select(Team, FlightTeamLink.seed, Golfer, TeamGolferLink, Division)
         .join(FlightTeamLink, onclause=FlightTeamLink.team_id == Team.id)
         .join(TeamGolferLink, onclause=TeamGolferLink.team_id == Team.id)
         .join(Golfer, onclause=Golfer.id == TeamGolferLink.golfer_id)
@@ -134,10 +135,10 @@ def get_teams(session: Session, flight_id: int) -> list[FlightTeam]:
     ).all()
     teams: dict[int, FlightTeam] = {}
 
-    for team, golfer, teamgolferlink, division in results:
+    for team, seed, golfer, teamgolferlink, division in results:
         if team.id not in teams:
             teams[team.id] = FlightTeam(
-                flight_id=flight_id, team_id=team.id, name=team.name
+                flight_id=flight_id, team_id=team.id, name=team.name, seed=seed
             )
         teams[team.id].golfers.append(
             FlightGolfer(
@@ -370,6 +371,7 @@ def get_flights(session: Session, flight_ids: list[int]) -> list[FlightData]:
             weeks=flight.weeks,
             tee_times=flight.tee_times,
             locked=flight.locked,
+            is_playoff=flight.is_playoff,
             course_id=flight_courses_db[idx].id if flight_courses_db[idx] else None,
             course=flight_courses_db[idx].name if flight_courses_db[idx] else None,
         )
@@ -463,23 +465,24 @@ def get_teams_in_flights(
 
     """
     team_query_data = session.exec(
-        select(Team.id, Team.name, Flight)
+        select(Team.id, Team.name, FlightTeamLink.seed, Flight)
         .join(FlightTeamLink, onclause=FlightTeamLink.team_id == Team.id)
         .join(Flight, onclause=Flight.id == FlightTeamLink.flight_id)
         .where(Flight.id.in_(flight_ids))
     ).all()
     team_golfers = get_flight_team_golfers_for_teams(
         session=session,
-        team_ids=(team_id for team_id, team_name, flight in team_query_data),
+        team_ids=(team_id for team_id, team_name, seed, flight in team_query_data),
     )
     return [
         FlightTeamReadWithGolfers(
             id=team_id,
             flight_id=flight.id,
             name=team_name,
+            seed=seed,
             golfers=[golfer for golfer in team_golfers if golfer.team_id == team_id],
         )
-        for team_id, team_name, flight in team_query_data
+        for team_id, team_name, seed, flight in team_query_data
     ]
 
 
@@ -594,6 +597,21 @@ def move_team_link(
     session.add(new_link)
     session.flush()
     return new_link
+
+
+def set_seeds(session: Session, flight_id: int, seeds: dict[int, int]) -> None:
+    """Replaces the flight's seeds: a team not in `seeds` (team id to seed) gets none.
+
+    Clears every seed and flushes before setting the new ones, so two teams can
+    swap seeds without breaking the one-seed-per-flight constraint on the way.
+    """
+    links = get_team_links(session, flight_id)
+    for link in links:
+        link.seed = None
+    session.flush()
+    for link in links:
+        link.seed = seeds.get(link.team_id)
+    session.flush()
 
 
 def get_team_links(session: Session, flight_id: int) -> list[FlightTeamLink]:

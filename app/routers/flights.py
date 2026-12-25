@@ -18,6 +18,7 @@ from app.models.flight import (
     FlightGolfer,
     FlightInfo,
     FlightRead,
+    FlightSeed,
     FlightStandings,
     FlightStatistics,
     FlightTeam,
@@ -129,6 +130,23 @@ def get_teams(
     flight_id: int = Path(..., description="Flight identifier"),
 ):
     return db_flights.get_teams(session=session, flight_id=flight_id)
+
+
+@router.put("/seeds/{flight_id}", response_model=list[FlightTeam])
+def set_seeds(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    current_user: User = Depends(get_current_active_user),
+    flight_id: int = Path(..., description="Flight identifier"),
+    seeds: list[FlightSeed],
+):
+    """Replaces a playoff flight's seeds; a team left out of the list gets none."""
+    if not (current_user.edit_flights or current_user.is_admin):
+        raise HTTPException(
+            status_code=HTTPStatus.FORBIDDEN,
+            detail="User not authorized to set seeds",
+        )
+    return flights_service.set_seeds(session, flight_id, seeds)
 
 
 @router.get("/substitutes/{flight_id}", response_model=list[FlightGolfer])
