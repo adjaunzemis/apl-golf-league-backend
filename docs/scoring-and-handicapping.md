@@ -109,6 +109,7 @@ The standings totals are computed by `utilities/tournament_scoring.best_ball_sco
 **Scorecards and live totals (#436):**
 - `GET /tournaments/{id}/teams/{team_id}/scorecard` gives a team's blank card. It has a round on each of the division's tees (primary, then secondary) for each golfer, or one for the whole team in a scramble on the first golfer's tees. Tees come from the golfer's division **id**. Each round has the playing handicap computed as for posting, and each hole's strokes and maximum.
 - `POST /tournaments/{id}/rounds/preview` takes the body of `POST /tournaments/rounds` and returns, without saving, each round's handicap and hole results. It also gives each team's round on each track (`utilities/tournament_scoring.team_round`): on each hole, best-N sums the N lowest scores (gross and net separately) with par N × par; a scramble counts its one score; otherwise every score counts. A hole has no team score until every round has one; a gross score of 0 is not yet entered.
+- `GET /tournaments/{id}/teams/{team_id}/team-rounds` gives the same team rounds from the team's posted rounds (a scramble round counts once, not once per golfer). Its totals agree with the standings.
 
 ### Tournament handicaps
 

@@ -31,12 +31,12 @@ def individual_scores(rounds: list[RoundResults]) -> tuple[int, int]:
 def team_round(
     team_id: int,
     track_id: int,
-    rounds: list[RoundValidationResponse],
+    rounds: list[RoundValidationResponse] | list[RoundResults],
     num_balls: int | None,
     par_multiplier: int = 1,
 ) -> TournamentTeamRound:
     """A team's round on one track from its golfers' (or its scramble's)
-    rounds: on each hole the sum of the `num_balls` lowest scores (all of
+    rounds, entered (a preview) or posted: on each hole the sum of the `num_balls` lowest scores (all of
     them for None), gross and net picked separately. A hole has no score
     until every round has one (a gross score of 0 is not yet entered)."""
     holes = []
