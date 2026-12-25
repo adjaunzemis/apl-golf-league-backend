@@ -261,6 +261,17 @@ class TournamentTeamRound(APLGLBaseModel):
     holes: list[TournamentTeamHole]
     gross_score: int | None = None
     net_score: int | None = None
+    holes_complete: list[int] = Field(
+        default_factory=list,
+        description="Numbers of the holes with a team score so far (#488)",
+    )
+    par_so_far: int = Field(default=0, description="Par of the complete holes")
+    gross_score_so_far: int = Field(
+        default=0, description="Team gross over the complete holes"
+    )
+    net_score_so_far: int = Field(
+        default=0, description="Team net over the complete holes"
+    )
 
 
 class TournamentPreview(APLGLBaseModel):

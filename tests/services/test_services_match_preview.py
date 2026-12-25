@@ -117,6 +117,106 @@ def test_preview_one_team(league: League, open_match: Match, session: Session):
     assert len(preview.rounds) == 1
 
 
+# --- The match so far (#488) ------------------------------------------------------
+# Equal playing handicaps, so no team strokes: net is gross. A won hole is 1
+# point, a tie 0.5 each, and the total net 2 points.
+
+
+def progress_of(session: Session, league: League, match: Match, home, away):
+    data = match_input(session, league, match)
+    set_scores(session, data, home=home, away=away)
+    return matches_service.preview_match(session, match.id, data).progress
+
+
+def test_progress_without_scores(league: League, open_match: Match, session: Session):
+    progress = progress_of(session, league, open_match, [0, 0, 0], [0, 0, 0])
+
+    assert progress.holes_complete == []
+    assert (progress.home_hole_points, progress.away_hole_points) == (0, 0)
+    assert (progress.home_net_total, progress.away_net_total) == (0, 0)
+
+
+def test_progress_some_holes(league: League, open_match: Match, session: Session):
+    progress = progress_of(session, league, open_match, [3, 4, 0], [4, 4, 0])
+
+    assert progress.holes_complete == [1, 2]
+    assert (progress.home_hole_points, progress.away_hole_points) == (1.5, 0.5)
+    assert (progress.home_net_total, progress.away_net_total) == (7, 8)
+
+
+def test_progress_skips_a_hole_with_a_score_missing(
+    league: League, open_match: Match, session: Session
+):
+    # Hole 2 has only the home score: not a tie
+    progress = progress_of(session, league, open_match, [3, 4, 0], [4, 0, 0])
+
+    assert progress.holes_complete == [1]
+    assert (progress.home_hole_points, progress.away_hole_points) == (1, 0)
+    assert (progress.home_net_total, progress.away_net_total) == (3, 4)
+
+
+def test_progress_holes_out_of_order(
+    league: League, open_match: Match, session: Session
+):
+    progress = progress_of(session, league, open_match, [0, 0, 5], [0, 0, 4])
+
+    assert progress.holes_complete == [3]
+    assert (progress.home_hole_points, progress.away_hole_points) == (0, 1)
+    assert (progress.home_net_total, progress.away_net_total) == (5, 4)
+
+
+def test_progress_skips_a_score_out_of_range(
+    league: League, open_match: Match, session: Session
+):
+    progress = progress_of(session, league, open_match, [4, 4, 4], [4, 8, 4])
+
+    assert progress.holes_complete == [1, 3]
+    assert (progress.home_hole_points, progress.away_hole_points) == (1, 1)
+
+
+def test_progress_golfer_without_index(
+    league: League, open_match: Match, session: Session
+):
+    golfer = session.get(Golfer, league.away_golfer_id)
+    golfer.handicap_index = None
+    session.add(golfer)
+    session.commit()
+
+    assert progress_of(session, league, open_match, [3, 4, 5], [4, 4, 4]) is None
+
+
+def test_progress_one_team(league: League, open_match: Match, session: Session):
+    data = match_input(session, league, open_match)
+    data.rounds = data.rounds[:1]
+
+    assert matches_service.preview_match(session, open_match.id, data).progress is None
+
+
+@pytest.mark.parametrize(
+    "home, away",
+    [([3, 3, 5], [4, 4, 4]), ([4, 4, 4], [4, 4, 4]), ([5, 4, 3], [3, 4, 4])],
+)
+def test_progress_complete_adds_up_to_the_score(
+    league: League, open_match: Match, session: Session, home, away
+):
+    data = match_input(session, league, open_match)
+    set_scores(session, data, home=home, away=away)
+    preview = matches_service.preview_match(session, open_match.id, data)
+    progress = preview.progress
+
+    assert progress.holes_complete == [1, 2, 3]
+    if progress.home_net_total < progress.away_net_total:
+        net_points = (2, 0)
+    elif progress.away_net_total < progress.home_net_total:
+        net_points = (0, 2)
+    else:
+        net_points = (1, 1)
+    assert (
+        progress.home_hole_points + net_points[0],
+        progress.away_hole_points + net_points[1],
+    ) == (preview.home_score, preview.away_score)
+
+
 def test_preview_uses_computed_playing_handicap(
     league: League, open_match: Match, session: Session
 ):

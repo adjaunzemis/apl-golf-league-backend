@@ -480,8 +480,8 @@ def _preview(
     match_id: int | None,
 ) -> MatchPreview:
     """The computed playing handicaps, each hole's strokes, net, maximum and
-    validity, the hole results and, when every score is valid, the points and
-    winner. A gross score of 0 is a hole not yet entered. A round without a
+    validity, the hole results, the match so far (#488) and, when every score
+    is valid, the points and winner. A gross score of 0 is a hole not yet entered. A round without a
     playing handicap (no index) is shown with no strokes, and isn't valid."""
     home_rounds = [
         r.scored for r in scored_rounds if r.team_db.id == teams.home_team_id
@@ -502,12 +502,17 @@ def _preview(
 
     hole_results = []
     home_score = away_score = None
+    progress = None
     if can_score:
         hole_results, home_score, away_score = scoring_service.compute_match_results(
             home_team_rounds=home_rounds,
             away_team_rounds=away_rounds,
             date_played=date_played,
         )
+        if all(r.playing_handicap is not None for r in scored_rounds):
+            progress = scoring_service.compute_match_progress(
+                hole_results, home_rounds, away_rounds, date_played
+            )
         if not is_valid:
             home_score = away_score = None
 
@@ -531,6 +536,7 @@ def _preview(
         away_score=away_score,
         winner=winner,
         winner_team_id=winner_team_id,
+        progress=progress,
     )
 
 

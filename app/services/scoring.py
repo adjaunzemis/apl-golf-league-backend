@@ -10,6 +10,7 @@ from app.models.match import (
     MatchData,
     MatchHoleResult,
     MatchHoleWinner,
+    MatchProgress,
     MatchValidationRequest,
     MatchValidationResponse,
 )
@@ -192,6 +193,44 @@ def compute_match_results(
         date_played=date_played,
     )
     return hole_results, home_score, away_score
+
+
+def compute_match_progress(
+    hole_results: list[MatchHoleResult],
+    home_team_rounds: list[RoundValidationResponse],
+    away_team_rounds: list[RoundValidationResponse],
+    date_played: datetime,
+) -> MatchProgress:
+    """The match so far (#488): hole points and team net totals over the holes
+    every golfer has a valid score on, entered in any order. A hole with a
+    score missing isn't counted, so it isn't a tie. With every score in, the
+    hole points plus the total net points are the match score."""
+    ahs = get_handicap_system_for_year(date_played.year)
+    rounds = home_team_rounds + away_team_rounds
+    complete = [
+        idx
+        for idx in range(len(hole_results))
+        if all(r.holes[idx].gross_score > 0 and r.holes[idx].is_valid for r in rounds)
+    ]
+    home_points = away_points = 0.0
+    for idx in complete:
+        winner = hole_results[idx].winner
+        if winner == MatchHoleWinner.HOME:
+            home_points += ahs.match_points_for_winning_hole
+            away_points += ahs.match_points_for_losing_hole
+        elif winner == MatchHoleWinner.AWAY:
+            home_points += ahs.match_points_for_losing_hole
+            away_points += ahs.match_points_for_winning_hole
+        else:
+            home_points += ahs.match_points_for_tying_hole
+            away_points += ahs.match_points_for_tying_hole
+    return MatchProgress(
+        holes_complete=[home_team_rounds[0].holes[idx].number for idx in complete],
+        home_hole_points=home_points,
+        away_hole_points=away_points,
+        home_net_total=sum(hole_results[idx].home_team_net_score for idx in complete),
+        away_net_total=sum(hole_results[idx].away_team_net_score for idx in complete),
+    )
 
 
 def compute_match_score(
