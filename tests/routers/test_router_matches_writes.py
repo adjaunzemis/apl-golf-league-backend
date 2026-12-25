@@ -174,7 +174,8 @@ def test_post_match_rounds(league, open_match, session, client_flight_editor):
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
     # The server computes the points: every hole tied (0.5 each), and the
-    # total net tied (1 each). The submitted 7.0 - 4.0 is ignored (#434)
+    # total net tied (1 each). The 7.0 - 4.0 an old client still sends is
+    # ignored: the fields were removed (#438)
     assert (data["home_score"], data["away_score"]) == (2.5, 2.5)
     assert {r["golfer_id"] for r in data["rounds"]} == {
         league.home_golfer_id,

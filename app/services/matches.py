@@ -314,9 +314,9 @@ def post_rounds(
             raise ValidationError(
                 _invalid_scores_message(scored_round.golfers_db, scored_round.scored)
             )
-    home_score, away_score = _match_points(
+    points = _match_points(
         match_db,
-        match_input,
+        match_input.date_played,
         [(r.team_db.id, r.scored) for r in scored_rounds],
     )
 
@@ -367,11 +367,19 @@ def post_rounds(
                 ),
             )
 
-    db_matches.update_match(
-        session,
-        match_db.id,
-        MatchUpdate(home_score=home_score, away_score=away_score),
-    )
+    if points is None:
+        # Kept as stored, e.g. a forfeit's points set with PATCH /matches/{id}
+        # (D10, until #469)
+        logger.info(
+            f"Match (id={match_db.id}): rounds can't be scored as a match, keeping "
+            f"the stored points {match_db.home_score}-{match_db.away_score}"
+        )
+    else:
+        db_matches.update_match(
+            session,
+            match_db.id,
+            MatchUpdate(home_score=points[0], away_score=points[1]),
+        )
 
     # Commit all rounds and the match score together
     session.commit()
@@ -392,12 +400,12 @@ def _invalid_scores_message(
 
 def _match_points(
     match_db: Match,
-    match_input: MatchInput,
+    date_played: datetime,
     scored_rounds: list[tuple[int, RoundValidationResponse]],
-) -> tuple[float | None, float | None]:
-    """The match points from its rounds, or the submitted points if the rounds
-    can't be scored as a match (a team without rounds, or rounds with different
-    numbers of holes)."""
+) -> tuple[float, float] | None:
+    """The match points from its rounds, or None if the rounds can't be scored
+    as a match: a team without rounds, or rounds with different numbers of
+    holes (D10)."""
     home_rounds = [
         r for team_id, r in scored_rounds if team_id == match_db.home_team_id
     ]
@@ -406,28 +414,13 @@ def _match_points(
     ]
     hole_counts = {len(r.holes) for r in home_rounds + away_rounds}
     if not home_rounds or not away_rounds or len(hole_counts) != 1 or 0 in hole_counts:
-        if match_input.home_score is None or match_input.away_score is None:
-            raise ValidationError(
-                "Cannot compute match points: both teams need rounds with the same "
-                "holes"
-            )
-        logger.warning(
-            f"Match (id={match_db.id}): rounds can't be scored as a match, keeping "
-            f"the submitted points {match_input.home_score}-{match_input.away_score}"
-        )
-        return match_input.home_score, match_input.away_score
+        return None
 
     _, home_score, away_score = scoring_service.compute_match_results(
         home_team_rounds=home_rounds,
         away_team_rounds=away_rounds,
-        date_played=match_input.date_played,
+        date_played=date_played,
     )
-    submitted = (match_input.home_score, match_input.away_score)
-    if submitted != (None, None) and submitted != (home_score, away_score):
-        logger.warning(
-            f"Match (id={match_db.id}): submitted points {submitted[0]}-{submitted[1]} "
-            f"differ from computed {home_score}-{away_score}; saving computed"
-        )
     return home_score, away_score
 
 
