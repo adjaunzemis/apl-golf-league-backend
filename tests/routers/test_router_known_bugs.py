@@ -33,6 +33,7 @@ def test_tournament_at_course_without_address(
         "/flights/matches/99999",
         "/flights/standings/99999",
         "/flights/statistics/99999",
+        "/flights/99999/highlights",
         "/tournaments/info/99999",
         "/tournaments/standings/99999",
         "/tournaments/handicaps/99999",

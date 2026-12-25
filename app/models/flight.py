@@ -121,6 +121,41 @@ class FlightStatistics(APLGLBaseModel):
     golfers: list[FlightGolferStatistics] = Field(default_factory=list)
 
 
+class FlightHighlightType(DisplayEnum):
+    """In order of importance, which sorts highlights within a week."""
+
+    HOLE_IN_ONE = "HOLE_IN_ONE"
+    ALBATROSS = "ALBATROSS"
+    EAGLE = "EAGLE"
+    LOW_GROSS = "LOW_GROSS"
+    LOW_NET = "LOW_NET"
+    WIN_STREAK = "WIN_STREAK"
+
+
+class FlightHighlight(APLGLBaseModel):
+    """Something worth a mention, about a golfer or (for streaks) a team. The
+    frontend writes the wording."""
+
+    type: FlightHighlightType
+    week: int
+    date_played: datetime | None = None
+    team_id: int
+    team_name: str
+    golfer_id: int | None = None
+    golfer_name: str | None = None
+    match_id: int
+    round_id: int | None = None
+    hole_number: int | None = None
+    par: int | None = None
+    # Strokes on the hole or for the round, or the number of wins in a streak
+    value: int
+
+
+class FlightHighlights(APLGLBaseModel):
+    flight_id: int
+    highlights: list[FlightHighlight] = Field(default_factory=list)
+
+
 class FlightFreeAgentCadence(DisplayEnum):
     WEEKLY = "WEEKLY"
     BIWEEKLY = "BIWEEKLY"
