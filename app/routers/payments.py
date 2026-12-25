@@ -4,7 +4,12 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlmodel import Session
 
 from app.database import payments as db_payments
-from app.dependencies import get_current_active_user, get_sql_db_session
+from app.dependencies import (
+    get_current_active_user,
+    get_paypal_client,
+    get_sql_db_session,
+)
+from app.integrations.paypal import PayPalClient
 from app.models.base import APLGLBaseModel
 from app.models.payment import (
     LeagueDuesPaymentRead,
@@ -17,6 +22,7 @@ from app.models.payment import (
     TournamentEntryFeePaypalTransaction,
     TournamentEntryFeeType,
 )
+from app.models.paypal import PayPalConfig
 from app.models.user import User
 from app.services import payments as payments_service
 
@@ -54,6 +60,20 @@ class TournamentEntryFeePaymentInfo(APLGLBaseModel):
     amount_due: float
     amount_paid: float
     is_paid: bool
+
+
+@router.get("/paypal/config", response_model=PayPalConfig)
+def read_paypal_config(
+    *, paypal: PayPalClient = Depends(get_paypal_client)
+) -> PayPalConfig:
+    """The client id and currency for loading PayPal's JavaScript SDK. They
+    match this server's PayPal environment: sandbox on staging, live in
+    production. 503 if PayPal isn't set up here."""
+    return PayPalConfig(
+        client_id=paypal.client_id,
+        environment=paypal.environment,
+        currency=paypal.currency,
+    )
 
 
 @router.get("/dues/amounts", response_model=list[LeagueDuesRead])

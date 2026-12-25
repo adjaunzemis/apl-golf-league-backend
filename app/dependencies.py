@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -11,6 +12,7 @@ from app.database import users as db_users
 from app.database.session import get_sql_db_engine as get_sql_db_engine
 from app.database.session import get_sql_db_session as get_sql_db_session
 from app.database.session import get_sql_db_uri as get_sql_db_uri
+from app.integrations import paypal
 from app.models.user import User
 
 """ Authentication """
@@ -121,3 +123,16 @@ def get_current_active_user(current_user: User = Depends(get_current_user)):
             status_code=status.HTTP_403_FORBIDDEN, detail="Inactive user"
         )
     return current_user
+
+
+""" Outside services """
+
+
+@lru_cache
+def get_paypal_client() -> paypal.PayPalClient:
+    """One client for the process, so its access token is reused (#505).
+
+    Raises ServiceUnavailableError (503) while the PayPal credentials aren't
+    set; that isn't cached, so setting them and restarting is enough.
+    """
+    return paypal.client_from_settings(get_settings())

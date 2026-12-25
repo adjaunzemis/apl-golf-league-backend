@@ -26,6 +26,7 @@ CHECKED_PACKAGES = [
     "app/services",
     "app/utilities",
     "app/models",
+    "app/integrations",
 ]
 
 # Session methods that read or write data (commit/refresh/rollback are allowed)
@@ -112,7 +113,12 @@ def imported_modules(source: str) -> set[str]:
     return modules
 
 
-SERVICE_FILES = sorted((ROOT / "app/services").glob("*.py"))
+# Services, and the outside-service clients they call (#505)
+SERVICE_FILES = sorted(
+    path
+    for package in ("app/services", "app/integrations")
+    for path in (ROOT / package).glob("*.py")
+)
 
 
 @pytest.mark.parametrize(

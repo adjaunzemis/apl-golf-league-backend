@@ -26,11 +26,11 @@ dependencies = [
     "uvicorn>=0.15.0,<1.0.0",
     "psycopg[binary]>=3.3,<4",
     "pyjwt>=2.10.0,<3.0.0",
+    "httpx2>=2.16.0,<3.0.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.16.0",
     "hypothesis>=6.99.8,<7.0.0",
     "ipykernel>=7.4.0,<7.5.0",
     "matplotlib>=3.8.3,<4.0.0",

@@ -1,6 +1,9 @@
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.models.paypal import PayPalEnvironment
 
 
 class Settings(BaseSettings):
@@ -24,6 +27,13 @@ class Settings(BaseSettings):
     mail_from_name: str
     mail_server: str
     mail_port: int
+    # PayPal REST app (#505). Optional, so the API starts without them; PayPal
+    # payments answer 503 until both the client id and secret are set. Sandbox
+    # by default, so a missing setting never charges real money.
+    paypal_environment: PayPalEnvironment = PayPalEnvironment.SANDBOX
+    paypal_client_id: str | None = None
+    paypal_client_secret: SecretStr | None = None
+    paypal_currency: str = "USD"
 
 
 @lru_cache

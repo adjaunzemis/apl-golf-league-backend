@@ -15,6 +15,8 @@ from app.exceptions import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    ServiceUnavailableError,
+    UpstreamServiceError,
     ValidationError,
 )
 from app.models.season import Season
@@ -32,6 +34,8 @@ def client() -> Iterator[TestClient]:
             "validation": ValidationError("Week must be between 1 and 18"),
             "conflict": ConflictError("Team name already taken"),
             "forbidden": ForbiddenError("Sign-up for flight 'A (2024)' is closed"),
+            "upstream": UpstreamServiceError("PayPal didn't respond"),
+            "unavailable": ServiceUnavailableError("PayPal isn't set up"),
             "other": RuntimeError("unexpected"),
         }
         raise errors[kind]
@@ -51,6 +55,8 @@ def client() -> Iterator[TestClient]:
             status.HTTP_403_FORBIDDEN,
             "Sign-up for flight 'A (2024)' is closed",
         ),
+        ("upstream", status.HTTP_502_BAD_GATEWAY, "PayPal didn't respond"),
+        ("unavailable", status.HTTP_503_SERVICE_UNAVAILABLE, "PayPal isn't set up"),
     ],
 )
 def test_domain_errors_map_to_status_and_detail(client, kind, status_code, detail):
@@ -76,6 +82,8 @@ def test_domain_errors_are_also_builtin_errors():
             ValidationError,
             ConflictError,
             ForbiddenError,
+            UpstreamServiceError,
+            ServiceUnavailableError,
         )
     )
 

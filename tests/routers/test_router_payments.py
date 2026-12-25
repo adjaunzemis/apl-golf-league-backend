@@ -1,10 +1,14 @@
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlmodel import Session, select
 
+from app import dependencies
 from app.api import app
-from app.dependencies import get_current_user
+from app.config import Settings
+from app.dependencies import get_current_user, get_paypal_client
+from app.integrations.paypal import PayPalClient
 from app.models.course import Course
 from app.models.golfer import Golfer, GolferAffiliation
 from app.models.payment import (
@@ -15,6 +19,7 @@ from app.models.payment import (
     TournamentEntryFeePayment,
     TournamentEntryFeeType,
 )
+from app.models.paypal import PayPalEnvironment
 from app.models.tournament import Tournament
 from app.models.user import User
 
@@ -407,3 +412,72 @@ def test_paypal_fee_for_existing_record_skips_tournament_lookup(
     session.rollback()
     session.expire_all()
     assert session.get(TournamentEntryFeePayment, fee.id).is_paid
+
+
+# --- PayPal config (#506) ------------------------------------------------------
+
+
+@pytest.fixture()
+def paypal_client():
+    """A PayPal client the app uses instead of one built from the settings."""
+    client = PayPalClient(
+        environment=PayPalEnvironment.SANDBOX,
+        client_id="sandbox-client-id",
+        client_secret=SecretStr("sandbox-secret"),
+    )
+    app.dependency_overrides[get_paypal_client] = lambda: client
+    yield client
+    app.dependency_overrides.pop(get_paypal_client, None)
+
+
+def test_read_paypal_config(paypal_client, client_unauthorized: TestClient):
+    response = client_unauthorized.get("/payments/paypal/config")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {
+        "client_id": "sandbox-client-id",
+        "environment": "sandbox",
+        "currency": "USD",
+    }
+    assert "sandbox-secret" not in response.text
+
+
+def test_read_paypal_config_not_set_up(monkeypatch, client_unauthorized: TestClient):
+    monkeypatch.setattr(
+        dependencies,
+        "get_settings",
+        lambda: Settings.model_construct(
+            paypal_environment=PayPalEnvironment.SANDBOX,
+            paypal_client_id=None,
+            paypal_client_secret=None,
+            paypal_currency="USD",
+        ),
+    )
+    get_paypal_client.cache_clear()
+
+    response = client_unauthorized.get("/payments/paypal/config")
+
+    get_paypal_client.cache_clear()
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    assert response.json() == {"detail": "PayPal payments aren't set up on this server"}
+
+
+def test_paypal_client_is_built_once(monkeypatch):
+    monkeypatch.setattr(
+        dependencies,
+        "get_settings",
+        lambda: Settings.model_construct(
+            paypal_environment=PayPalEnvironment.LIVE,
+            paypal_client_id="live-id",
+            paypal_client_secret=SecretStr("live-secret"),
+            paypal_currency="USD",
+        ),
+    )
+    get_paypal_client.cache_clear()
+
+    first = get_paypal_client()
+    second = get_paypal_client()
+
+    get_paypal_client.cache_clear()
+    assert first is second
+    assert first.environment == PayPalEnvironment.LIVE
