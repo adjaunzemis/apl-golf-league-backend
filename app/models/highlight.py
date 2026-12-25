@@ -168,3 +168,69 @@ class HighlightRead(HighlightScope):
     team_name: str | None = None
     flight_name: str | None = None
     tournament_name: str | None = None
+
+
+class HoleFacts(APLGLBaseModel):
+    number: int
+    par: int
+    gross_score: int
+
+
+class RoundFacts(APLGLBaseModel):
+    """A posted round, as the highlight rules see it."""
+
+    round_id: int
+    played_on: date
+    golfer_id: int | None = Field(description="None for a group (scramble) round")
+    team_id: int | None
+    match_id: int | None = None
+    week: int | None = None
+    gross_score: int
+    net_score: int
+    par: int
+    holes: list[HoleFacts]
+
+
+class MatchFacts(APLGLBaseModel):
+    """A flight match, as the highlight rules see it."""
+
+    match_id: int
+    week: int
+    home_team_id: int
+    away_team_id: int
+    home_score: float | None
+    away_score: float | None
+    has_rounds: bool
+    played_on: date | None = Field(description="Its rounds' date, if posted")
+
+
+class PlannedHighlight(HighlightScope):
+    """An automatic highlight the rules say should exist."""
+
+    kind: HighlightKind
+    occurred_on: date
+    details: dict[str, Any]
+    dedupe_key: str
+
+
+class HighlightRefresh(APLGLBaseModel):
+    """What recalculating a scope's automatic highlights changed."""
+
+    created: int = 0
+    updated: int = 0
+    deleted: int = 0
+
+    def add(self, other: "HighlightRefresh") -> "HighlightRefresh":
+        return HighlightRefresh(
+            created=self.created + other.created,
+            updated=self.updated + other.updated,
+            deleted=self.deleted + other.deleted,
+        )
+
+
+class HighlightRegenerateReport(HighlightRefresh):
+    """A season's automatic highlights, recalculated."""
+
+    year: int
+    flights: int = 0
+    tournaments: int = 0

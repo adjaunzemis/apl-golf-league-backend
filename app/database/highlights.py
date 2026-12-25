@@ -1,13 +1,32 @@
+from collections import defaultdict
+from datetime import date, datetime, timezone
+
+from sqlalchemy import func
 from sqlmodel import Session, desc, select
 
 from app.models.flight import Flight
 from app.models.golfer import Golfer
-from app.models.highlight import Highlight, HighlightRead
+from app.models.highlight import (
+    Highlight,
+    HighlightRead,
+    HighlightSource,
+    HoleFacts,
+    MatchFacts,
+    RoundFacts,
+)
+from app.models.hole import Hole
+from app.models.hole_result import HoleResult
 from app.models.match import Match
+from app.models.match_round_link import MatchRoundLink
 from app.models.round import Round
+from app.models.round_golfer_link import RoundGolferLink
 from app.models.season import Season
 from app.models.team import Team
+from app.models.team_golfer_link import TeamGolferLink
 from app.models.tournament import Tournament
+from app.models.tournament_round_link import TournamentRoundLink
+from app.models.tournament_team_link import TournamentTeamLink
+from app.utilities.dates import LEAGUE_TIMEZONE
 
 # The records a highlight can point at, by its column
 REFERENCES: dict[str, type] = {
@@ -124,3 +143,184 @@ def add_highlight(session: Session, highlight: Highlight) -> Highlight:
 def delete_highlight(session: Session, highlight: Highlight) -> None:
     session.delete(highlight)
     session.flush()
+
+
+# Automatic highlights (#479)
+
+
+def _league_date(value: datetime) -> date:
+    """The day a round was played, in the league's time zone (SQLite returns
+    naive UTC timestamps)."""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(LEAGUE_TIMEZONE).date()
+
+
+def _round_facts(rows) -> tuple[list[RoundFacts], dict[int, set[int]]]:
+    """Rows of (round id, date, golfer id, hole number, par, gross, net, match
+    id, week) into one RoundFacts per round, without its team, and each round's
+    golfers. A round with one golfer is theirs; a group round has none."""
+    golfers: dict[int, set[int]] = defaultdict(set)
+    holes: dict[int, dict[int, tuple[int, int, int]]] = defaultdict(dict)
+    info: dict[int, tuple[datetime, int | None, int | None]] = {}
+    for round_id, played, golfer_id, number, par, gross, net, match_id, week in rows:
+        if golfer_id is not None:
+            golfers[round_id].add(golfer_id)
+        holes[round_id][number] = (par, gross, net)
+        info[round_id] = (played, match_id, week)
+    facts = []
+    for round_id, (played, match_id, week) in sorted(info.items()):
+        round_golfers = golfers[round_id]
+        round_holes = holes[round_id]
+        facts.append(
+            RoundFacts(
+                round_id=round_id,
+                played_on=_league_date(played),
+                golfer_id=next(iter(round_golfers))
+                if len(round_golfers) == 1
+                else None,
+                team_id=None,
+                match_id=match_id,
+                week=week,
+                gross_score=sum(g for _, g, _ in round_holes.values()),
+                net_score=sum(n for _, _, n in round_holes.values()),
+                par=sum(p for p, _, _ in round_holes.values()),
+                holes=[
+                    HoleFacts(number=number, par=par, gross_score=gross)
+                    for number, (par, gross, _) in sorted(round_holes.items())
+                ],
+            )
+        )
+    return facts, golfers
+
+
+def get_flight_round_facts(session: Session, flight_id: int) -> list[RoundFacts]:
+    """The flight's posted match rounds, with their holes, in one query."""
+    rows = session.exec(
+        select(
+            Round.id,
+            Round.date_played,
+            RoundGolferLink.golfer_id,
+            Hole.number,
+            Hole.par,
+            HoleResult.gross_score,
+            HoleResult.net_score,
+            Match.id,
+            Match.week,
+            MatchRoundLink.team_id,
+        )
+        .join(MatchRoundLink, MatchRoundLink.match_id == Match.id)
+        .join(Round, Round.id == MatchRoundLink.round_id)
+        .join(HoleResult, HoleResult.round_id == Round.id)
+        .join(Hole, Hole.id == HoleResult.hole_id)
+        .outerjoin(RoundGolferLink, RoundGolferLink.round_id == Round.id)
+        .where(Match.flight_id == flight_id)
+    ).all()
+    facts, _ = _round_facts([row[:9] for row in rows])
+    teams = {row[0]: row[9] for row in rows}
+    for fact in facts:
+        fact.team_id = teams[fact.round_id]
+    return facts
+
+
+def get_flight_match_facts(session: Session, flight_id: int) -> list[MatchFacts]:
+    posted = (
+        select(
+            MatchRoundLink.match_id.label("match_id"),
+            func.min(Round.date_played).label("played"),
+        )
+        .join(Round, Round.id == MatchRoundLink.round_id)
+        .group_by(MatchRoundLink.match_id)
+        .subquery()
+    )
+    rows = session.exec(
+        select(Match, posted.c.played)
+        .outerjoin(posted, posted.c.match_id == Match.id)
+        .where(Match.flight_id == flight_id)
+    ).all()
+    return [
+        MatchFacts(
+            match_id=match.id,
+            week=match.week,
+            home_team_id=match.home_team_id,
+            away_team_id=match.away_team_id,
+            home_score=match.home_score,
+            away_score=match.away_score,
+            has_rounds=played is not None,
+            played_on=_league_date(played) if played is not None else None,
+        )
+        for match, played in rows
+    ]
+
+
+def get_tournament_round_facts(
+    session: Session, tournament_id: int
+) -> list[RoundFacts]:
+    """The tournament's rounds, with their holes; a golfer's team is their
+    team in the tournament."""
+    rows = session.exec(
+        select(
+            Round.id,
+            Round.date_played,
+            RoundGolferLink.golfer_id,
+            Hole.number,
+            Hole.par,
+            HoleResult.gross_score,
+            HoleResult.net_score,
+        )
+        .join(TournamentRoundLink, TournamentRoundLink.round_id == Round.id)
+        .join(HoleResult, HoleResult.round_id == Round.id)
+        .join(Hole, Hole.id == HoleResult.hole_id)
+        .outerjoin(RoundGolferLink, RoundGolferLink.round_id == Round.id)
+        .where(TournamentRoundLink.tournament_id == tournament_id)
+    ).all()
+    team_rows = session.exec(
+        select(TeamGolferLink.golfer_id, TeamGolferLink.team_id)
+        .join(TournamentTeamLink, TournamentTeamLink.team_id == TeamGolferLink.team_id)
+        .where(TournamentTeamLink.tournament_id == tournament_id)
+    ).all()
+    teams = {golfer_id: team_id for golfer_id, team_id in team_rows}
+    facts, golfers = _round_facts([(*row, None, None) for row in rows])
+    # A group round is its team's: the team of any of its golfers
+    for fact in facts:
+        fact.team_id = next(
+            (teams[g] for g in sorted(golfers[fact.round_id]) if g in teams), None
+        )
+    return facts
+
+
+def get_auto_highlights(
+    session: Session, *, flight_id: int | None = None, tournament_id: int | None = None
+) -> list[Highlight]:
+    """The automatic highlights in a flight or a tournament."""
+    query = select(Highlight).where(Highlight.source == HighlightSource.AUTO)
+    if flight_id is not None:
+        query = query.where(Highlight.flight_id == flight_id)
+    if tournament_id is not None:
+        query = query.where(Highlight.tournament_id == tournament_id)
+    return list(session.exec(query).all())
+
+
+def get_round_scopes(session: Session, round_id: int) -> tuple[list[int], list[int]]:
+    """The flights (through its match) and tournaments a round is in."""
+    flight_ids = session.exec(
+        select(Match.flight_id)
+        .join(MatchRoundLink, MatchRoundLink.match_id == Match.id)
+        .where(MatchRoundLink.round_id == round_id)
+    ).all()
+    tournament_ids = session.exec(
+        select(TournamentRoundLink.tournament_id).where(
+            TournamentRoundLink.round_id == round_id
+        )
+    ).all()
+    return sorted(set(flight_ids)), sorted(set(tournament_ids))
+
+
+def get_flight_ids(session: Session, year: int) -> list[int]:
+    return list(session.exec(select(Flight.id).where(Flight.year == year)).all())
+
+
+def get_tournament_ids(session: Session, year: int) -> list[int]:
+    return list(
+        session.exec(select(Tournament.id).where(Tournament.year == year)).all()
+    )

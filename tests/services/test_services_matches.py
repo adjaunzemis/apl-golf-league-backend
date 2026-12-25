@@ -496,3 +496,20 @@ def test_post_rounds_rejects_playing_handicap_override(
     data.rounds[0].playing_handicap_override = 3
     with pytest.raises(ValidationError, match="can't be overridden for flight"):
         matches_service.post_rounds(session, data)
+
+
+def test_post_rounds_adds_highlights(
+    league: League, open_match: Match, seasons, session: Session
+):
+    """Posting finishes week 4, so its low rounds are highlighted (#479)."""
+    from app.models.highlight import Highlight, HighlightKind
+
+    matches_service.post_rounds(session, match_input(session, league, open_match))
+    session.rollback()
+    kinds = {
+        h.kind
+        for h in session.exec(
+            select(Highlight).where(Highlight.match_id == open_match.id)
+        ).all()
+    }
+    assert HighlightKind.LOW_GROSS_ROUND in kinds
