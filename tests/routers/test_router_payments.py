@@ -629,8 +629,9 @@ def test_create_paypal_order_malformed_is_422(
 def test_create_paypal_order_paypal_failure_is_502(
     dues, golfers, fake_paypal, client_unauthorized: TestClient, session: Session
 ):
-    fake_paypal.error = PayPalError(
-        "PayPal couldn't process the request (INTERNAL_SERVER_ERROR)"
+    fake_paypal.fail(
+        "create_order",
+        PayPalError("PayPal couldn't process the request (INTERNAL_SERVER_ERROR)"),
     )
 
     response = client_unauthorized.post(
@@ -647,3 +648,114 @@ def test_create_paypal_order_paypal_failure_is_502(
         "detail": "PayPal couldn't process the request (INTERNAL_SERVER_ERROR)"
     }
     assert session.exec(select(PaymentOrder)).all() == []
+
+
+# --- Capturing PayPal orders (#380) ----------------------------------------------
+
+
+def create_dues_order(client: TestClient, golfer: Golfer) -> str:
+    response = client.post(
+        "/payments/paypal/orders",
+        json={
+            "kind": "LEAGUE_DUES",
+            "year": 2024,
+            "items": [{"golfer_id": golfer.id, "type": "FLIGHT_DUES"}],
+        },
+    )
+    assert response.status_code == status.HTTP_201_CREATED
+    return response.json()["order_id"]
+
+
+def test_capture_paypal_order(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient, session: Session
+):
+    order_id = create_dues_order(client_unauthorized, golfers[0])
+    fake_paypal.approve(order_id)
+
+    response = client_unauthorized.post(f"/payments/paypal/orders/{order_id}/capture")
+
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body["order_id"] == order_id
+    assert body["status"] == "Recorded"
+    assert body["captured_amount"] == 40.0
+    # Committed
+    session.rollback()
+    session.expire_all()
+    payment = session.get(LeagueDuesPayment, dues.id)
+    assert payment.is_paid
+    assert payment.method == PaymentMethod.PAYPAL
+
+
+def test_capture_paypal_order_twice(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient
+):
+    order_id = create_dues_order(client_unauthorized, golfers[0])
+    fake_paypal.approve(order_id)
+    first = client_unauthorized.post(f"/payments/paypal/orders/{order_id}/capture")
+
+    second = client_unauthorized.post(f"/payments/paypal/orders/{order_id}/capture")
+
+    assert second.status_code == status.HTTP_200_OK
+    assert second.json() == first.json()
+    assert len(fake_paypal.captured) == 1
+
+
+def test_capture_paypal_order_not_found(fake_paypal, client_unauthorized: TestClient):
+    response = client_unauthorized.post("/payments/paypal/orders/NOPE/capture")
+
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": "Payment order NOPE not found"}
+
+
+def test_capture_paypal_order_paid_since_is_409(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient, session: Session
+):
+    order_id = create_dues_order(client_unauthorized, golfers[0])
+    fake_paypal.approve(order_id)
+    dues.is_paid = True
+    session.add(dues)
+    session.commit()
+
+    response = client_unauthorized.post(f"/payments/paypal/orders/{order_id}/capture")
+
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.json() == {
+        "detail": "Alice's flight dues for 2024 are already paid. Nothing was charged."
+    }
+    assert fake_paypal.captured == []
+
+
+def test_capture_paypal_order_declined_method_is_409(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient
+):
+    order_id = create_dues_order(client_unauthorized, golfers[0])
+    fake_paypal.fail(
+        "capture_order",
+        PayPalError(
+            "PayPal couldn't process the request (INSTRUMENT_DECLINED)",
+            http_status=422,
+            issues=["INSTRUMENT_DECLINED"],
+        ),
+    )
+
+    response = client_unauthorized.post(f"/payments/paypal/orders/{order_id}/capture")
+
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert "INSTRUMENT_DECLINED" in response.json()["detail"]
+
+
+def test_capture_paypal_order_paypal_unreachable_is_502(
+    dues, golfers, fake_paypal, client_unauthorized: TestClient
+):
+    order_id = create_dues_order(client_unauthorized, golfers[0])
+    fake_paypal.fail("capture_order", PayPalError("PayPal didn't respond."))
+    fake_paypal.fail("get_order", PayPalError("PayPal didn't respond."))
+
+    response = client_unauthorized.post(f"/payments/paypal/orders/{order_id}/capture")
+
+    assert response.status_code == status.HTTP_502_BAD_GATEWAY
+    assert (
+        f"contact the treasurer with PayPal order id {order_id}"
+        in (response.json()["detail"])
+    )

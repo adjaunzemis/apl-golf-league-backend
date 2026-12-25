@@ -13,8 +13,8 @@ from app.database import golfers as db_golfers
 from app.database import payment_orders as db_payment_orders
 from app.database import payments as db_payments
 from app.database import tournaments as db_tournaments
-from app.exceptions import ConflictError, NotFoundError, ValidationError
-from app.integrations.paypal import PayPalClient
+from app.exceptions import AppError, ConflictError, NotFoundError, ValidationError
+from app.integrations.paypal import PayPalClient, PayPalError
 from app.models.payment import (
     LeagueDuesPayment,
     LeagueDuesPaymentUpdate,
@@ -35,19 +35,23 @@ from app.models.payment_order import (
     PaymentOrderKind,
     PaymentOrderRead,
     PaymentOrderStatus,
+    PaymentOrderUpdate,
     TournamentEntryFeeOrderCreate,
 )
 from app.models.paypal import (
     PayPalAmount,
     PayPalAmountBreakdown,
+    PayPalCapture,
     PayPalExperienceContext,
     PayPalItem,
     PayPalMoney,
+    PayPalOrder,
     PayPalOrderRequest,
     PayPalPaymentSource,
     PayPalPurchaseUnitRequest,
     PayPalWallet,
 )
+from app.models.tournament import Tournament
 
 BRAND_NAME = "APL Golf League"
 PAYPAL_TEXT_LIMIT = 127
@@ -305,43 +309,51 @@ def _league_dues_lines(
     ]
 
 
+def _get_tournament(session: Session, tournament_id: int) -> Tournament:
+    tournament = db_tournaments.get_by_id(session, tournament_id)
+    if tournament is None:
+        raise NotFoundError(f"Tournament (id={tournament_id}) not found")
+    return tournament
+
+
+def _entry_fee_line(
+    session: Session, tournament: Tournament, golfer_id: int
+) -> _OrderLine:
+    name = _get_golfer_name(session, golfer_id)
+    record = db_payments.find_tournament_entry_fee_payment(
+        session, tournament.id, golfer_id
+    )
+    if record is None:
+        raise ValidationError(
+            f"{name} isn't signed up for {tournament.name} ({tournament.year}), "
+            "so there's no entry fee to pay"
+        )
+    owed = _amount_owed(record.amount_due, record.amount_paid)
+    if record.is_paid or owed <= 0:
+        raise ConflictError(
+            f"{name}'s entry fee for {tournament.name} ({tournament.year}) is "
+            "already paid"
+        )
+    return _OrderLine(
+        golfer_id=golfer_id,
+        description=(
+            f"{tournament.name} {tournament.year} entry fee "
+            f"({record.type.label.lower()}): {name}"
+        ),
+        amount=owed,
+        tournament_entry_fee_payment_id=record.id,
+    )
+
+
 def _entry_fee_lines(
     session: Session, order: TournamentEntryFeeOrderCreate
-) -> tuple[int, str, list[_OrderLine]]:
-    """The tournament's year and name, and a line for each golfer."""
-    tournament = db_tournaments.get_by_id(session, order.tournament_id)
-    if tournament is None:
-        raise NotFoundError(f"Tournament (id={order.tournament_id}) not found")
+) -> tuple[Tournament, list[_OrderLine]]:
+    tournament = _get_tournament(session, order.tournament_id)
     _check_unique_golfers([item.golfer_id for item in order.items])
-    lines = []
-    for item in order.items:
-        name = _get_golfer_name(session, item.golfer_id)
-        record = db_payments.find_tournament_entry_fee_payment(
-            session, order.tournament_id, item.golfer_id
-        )
-        if record is None:
-            raise ValidationError(
-                f"{name} isn't signed up for {tournament.name} ({tournament.year}), "
-                "so there's no entry fee to pay"
-            )
-        owed = _amount_owed(record.amount_due, record.amount_paid)
-        if record.is_paid or owed <= 0:
-            raise ConflictError(
-                f"{name}'s entry fee for {tournament.name} ({tournament.year}) is "
-                "already paid"
-            )
-        lines.append(
-            _OrderLine(
-                golfer_id=item.golfer_id,
-                description=(
-                    f"{tournament.name} {tournament.year} entry fee "
-                    f"({record.type.label.lower()}): {name}"
-                ),
-                amount=owed,
-                tournament_entry_fee_payment_id=record.id,
-            )
-        )
-    return tournament.year, tournament.name, lines
+    lines = [
+        _entry_fee_line(session, tournament, item.golfer_id) for item in order.items
+    ]
+    return tournament, lines
 
 
 def _paypal_order_request(
@@ -398,6 +410,8 @@ def _payment_order_read(
             )
             for item in items
         ],
+        captured_amount=order.captured_amount,
+        captured_at=order.captured_at,
     )
 
 
@@ -421,8 +435,9 @@ def create_paypal_order(
     else:
         kind = PaymentOrderKind.TOURNAMENT_ENTRY_FEES
         tournament_id = order.tournament_id
-        year, tournament_name, lines = _entry_fee_lines(session, order)
-        description = f"{BRAND_NAME} entry fees: {tournament_name} {year}"
+        tournament, lines = _entry_fee_lines(session, order)
+        year = tournament.year
+        description = f"{BRAND_NAME} entry fees: {tournament.name} {year}"
 
     request = _paypal_order_request(description, lines, paypal.currency)
     paypal_order = paypal.create_order(request, request_id=str(uuid.uuid4()))
@@ -462,3 +477,293 @@ def create_paypal_order(
     return _payment_order_read(
         order_db, db_payment_orders.get_payment_order_items(session, order_db.id)
     )
+
+
+# --- Capturing PayPal orders (#380) ----------------------------------------------
+
+# Orders that are already settled: capturing them again returns the receipt
+SETTLED_STATUSES = {
+    PaymentOrderStatus.RECORDED,
+    PaymentOrderStatus.CAPTURED_NOT_RECORDED,
+    PaymentOrderStatus.PENDING,
+}
+
+
+def _receipt(session: Session, order: PaymentOrder) -> PaymentOrderRead:
+    return _payment_order_read(
+        order, db_payment_orders.get_payment_order_items(session, order.id)
+    )
+
+
+def _check_items_unchanged(
+    session: Session, order: PaymentOrder, items: list[PaymentOrderItem]
+) -> None:
+    """Checks each item again, just before PayPal takes the money: it may have
+    been paid, removed or changed since the order was created (an earlier
+    order, a treasurer's edit, the golfer leaving the team). Raises
+    ConflictError, and nothing is charged."""
+    try:
+        if order.kind == PaymentOrderKind.LEAGUE_DUES:
+            current = [
+                _league_dues_line(
+                    session, item.golfer_id, order.year, item.league_dues_type
+                )
+                for item in items
+            ]
+        else:
+            if order.tournament_id is None:
+                raise ValidationError("The tournament for this payment was deleted")
+            tournament = _get_tournament(session, order.tournament_id)
+            current = [
+                _entry_fee_line(session, tournament, item.golfer_id) for item in items
+            ]
+    except AppError as e:
+        raise ConflictError(f"{e.detail}. Nothing was charged.") from e
+
+    for item, line in zip(items, current, strict=True):
+        if (
+            line.amount != _money(item.amount)
+            or line.league_dues_payment_id != item.league_dues_payment_id
+            or line.tournament_entry_fee_payment_id
+            != item.tournament_entry_fee_payment_id
+        ):
+            raise ConflictError(
+                f"What's owed for {item.description} changed after this payment "
+                "started. Nothing was charged: start a new payment."
+            )
+
+
+def _capture(paypal: PayPalClient, paypal_order_id: str) -> PayPalOrder:
+    """Captures the order, or finds out from PayPal whether an earlier try did.
+
+    The request id is the same on every try for an order, so PayPal treats a
+    retry as the same capture, never a second one.
+    """
+    try:
+        return paypal.capture_order(
+            paypal_order_id, request_id=f"capture-{paypal_order_id}"
+        )
+    except PayPalError as e:
+        if "ORDER_ALREADY_CAPTURED" in e.issues:
+            return paypal.get_order(paypal_order_id)
+        if "ORDER_NOT_APPROVED" in e.issues:
+            raise ConflictError(
+                "PayPal hasn't approved this payment yet. Approve it in the PayPal "
+                "window, then try again."
+            ) from e
+        if "INSTRUMENT_DECLINED" in e.issues:
+            raise ConflictError(
+                "PayPal declined the payment method (INSTRUMENT_DECLINED). Choose "
+                "another way to pay in the PayPal window."
+            ) from e
+        if e.http_status is not None and e.http_status < 500:
+            raise  # PayPal refused: nothing was captured
+        # No answer, or a PayPal server error: the capture may have happened
+        try:
+            current = paypal.get_order(paypal_order_id)
+        except PayPalError:
+            raise PayPalError(
+                "PayPal didn't confirm the payment. Don't pay again: try again in "
+                "a few minutes, or contact the treasurer with PayPal order id "
+                f"{paypal_order_id}."
+            ) from e
+        if current.status == "COMPLETED":
+            return current
+        raise
+
+
+def _captures(paypal_order: PayPalOrder) -> list[PayPalCapture]:
+    return [
+        capture
+        for unit in paypal_order.purchase_units
+        if unit.payments is not None
+        for capture in unit.payments.captures
+    ]
+
+
+def _payer_name(paypal_order: PayPalOrder) -> str | None:
+    payer = paypal_order.payer
+    if payer is None or payer.name is None:
+        return None
+    return " ".join(p for p in (payer.name.given_name, payer.name.surname) if p) or None
+
+
+def _record_items(
+    session: Session,
+    order: PaymentOrder,
+    items: list[PaymentOrderItem],
+    comment: str,
+) -> None:
+    """Marks each item's payment record paid by PayPal. Later items link to
+    the first item's record, as the old transaction endpoints did.
+    Tournament-only dues get their record here (Q1 in #505)."""
+    first_record_id = None
+    for item in items:
+        item_comment = f"{item.description} | {comment}"
+        if order.kind == PaymentOrderKind.LEAGUE_DUES:
+            record_id = item.league_dues_payment_id
+            if record_id is None:
+                record = db_payments.create_league_dues_payment(
+                    session,
+                    LeagueDuesPayment(
+                        golfer_id=item.golfer_id,
+                        year=order.year,
+                        type=item.league_dues_type,
+                        amount_due=item.amount,
+                    ),
+                )
+                record_id = record.id
+                db_payment_orders.set_item_league_dues_payment(
+                    session, item.id, record_id
+                )
+            record = db_payments.get_league_dues_payment(session, record_id)
+            update = LeagueDuesPaymentUpdate(
+                amount_paid=float(
+                    _money(record.amount_paid or 0) + _money(item.amount)
+                ),
+                is_paid=True,
+                method=PaymentMethod.PAYPAL,
+                comment=item_comment,
+            )
+            if first_record_id is not None:
+                update.linked_payment_id = first_record_id
+            db_payments.update_league_dues_payment(session, record_id, update)
+        else:
+            record_id = item.tournament_entry_fee_payment_id
+            record = db_payments.get_tournament_entry_fee_payment(session, record_id)
+            update = TournamentEntryFeePaymentUpdate(
+                amount_paid=float(
+                    _money(record.amount_paid or 0) + _money(item.amount)
+                ),
+                is_paid=True,
+                method=PaymentMethod.PAYPAL,
+                comment=item_comment,
+            )
+            if first_record_id is not None:
+                update.linked_payment_id = first_record_id
+            db_payments.update_tournament_entry_fee_payment(session, record_id, update)
+        if first_record_id is None:
+            first_record_id = record_id
+
+
+def capture_paypal_order(
+    session: Session, paypal: PayPalClient, paypal_order_id: str
+) -> PaymentOrderRead:
+    """Captures a PayPal order the payer approved and records its payments.
+
+    Every item is checked again first; if one changed, nothing is charged
+    (409). The payments are recorded from the backend's order and PayPal's
+    capture response, never from the request (#380), all in one commit. If
+    PayPal captured a different amount than expected, the payments are still
+    recorded and the difference is noted for the treasurer (#380 decision 3).
+
+    Capturing an order again returns its receipt. If recording fails after
+    PayPal took the money, the order is marked CAPTURED_NOT_RECORDED and
+    logged, for the treasurer to record by hand.
+    """
+    order = db_payment_orders.get_payment_order_by_paypal_id(
+        session, paypal_order_id, for_update=True
+    )
+    if order is None:
+        raise NotFoundError(f"Payment order {paypal_order_id} not found")
+    if order.status in SETTLED_STATUSES:
+        return _receipt(session, order)
+    if order.status == PaymentOrderStatus.FAILED:
+        raise ConflictError(
+            "This payment didn't go through. Nothing was charged: start a new payment."
+        )
+
+    items = db_payment_orders.get_payment_order_items(session, order.id)
+    _check_items_unchanged(session, order, items)
+    paypal_order = _capture(paypal, paypal_order_id)
+
+    captures = _captures(paypal_order)
+    statuses = {capture.status for capture in captures}
+    taken = [c for c in captures if c.status in ("COMPLETED", "PENDING")]
+    captured_amount = sum(
+        (Decimal(c.amount.value) for c in taken if c.amount is not None),
+        Decimal("0.00"),
+    )
+    now = datetime.now(timezone.utc)
+    capture_update = PaymentOrderUpdate(
+        updated_at=now,
+        capture_id=", ".join(c.id for c in captures) or None,
+        captured_amount=float(captured_amount),
+        captured_at=now,
+        payer_name=_payer_name(paypal_order),
+        payer_email=paypal_order.payer.email_address if paypal_order.payer else None,
+    )
+    summary = (
+        f"PayPal order {paypal_order_id}: order status {paypal_order.status}, "
+        f"captures {sorted(statuses)}, {captured_amount} captured of "
+        f"{_money(order.amount)} {order.currency}"
+    )
+
+    if not taken:
+        db_payment_orders.update_payment_order(
+            session,
+            order.id,
+            capture_update.model_copy(update={"status": PaymentOrderStatus.FAILED}),
+        )
+        session.commit()
+        logger.warning(f"{summary}: declined")
+        raise ConflictError(
+            "PayPal declined the payment. Nothing was charged: start a new payment."
+        )
+    if "PENDING" in statuses or paypal_order.status != "COMPLETED":
+        # PayPal holds the money (e.g. an eCheck); record it once it clears
+        order = db_payment_orders.update_payment_order(
+            session,
+            order.id,
+            capture_update.model_copy(update={"status": PaymentOrderStatus.PENDING}),
+        )
+        session.commit()
+        logger.warning(f"{summary}: pending, the treasurer records it once it clears")
+        session.refresh(order)
+        return _receipt(session, order)
+
+    comment = (
+        f"PayPal order {paypal_order_id}, capture {capture_update.capture_id} | "
+        f"{now.isoformat(timespec='seconds')} | {capture_update.payer_name} | "
+        f"{capture_update.payer_email}"
+    )
+    currencies = {c.amount.currency_code for c in taken if c.amount is not None}
+    if captured_amount != _money(order.amount) or currencies != {order.currency}:
+        comment += (
+            f" | PayPal captured {captured_amount} {', '.join(sorted(currencies))}, "
+            f"but {_money(order.amount)} {order.currency} was expected: check with "
+            "the treasurer"
+        )
+        logger.warning(f"{summary}: amounts differ, recorded and flagged")
+
+    try:
+        _record_items(session, order, items, comment)
+        order = db_payment_orders.update_payment_order(
+            session,
+            order.id,
+            capture_update.model_copy(update={"status": PaymentOrderStatus.RECORDED}),
+        )
+        session.commit()
+        logger.info(f"{summary}: recorded")
+    except Exception:
+        # PayPal has the money: keep the capture on record for the treasurer
+        session.rollback()
+        logger.exception(
+            f"{summary}: CAPTURED BUT NOT RECORDED, record by hand. Items: "
+            + "; ".join(
+                f"{i.description} {i.amount:.2f} (golfer {i.golfer_id}, dues record "
+                f"{i.league_dues_payment_id}, fee record "
+                f"{i.tournament_entry_fee_payment_id})"
+                for i in items
+            )
+        )
+        order = db_payment_orders.update_payment_order(
+            session,
+            order.id,
+            capture_update.model_copy(
+                update={"status": PaymentOrderStatus.CAPTURED_NOT_RECORDED}
+            ),
+        )
+        session.commit()
+    session.refresh(order)
+    return _receipt(session, order)
