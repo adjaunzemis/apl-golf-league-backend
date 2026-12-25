@@ -452,15 +452,17 @@ def _playing_handicap(
     computed = handicaps_service.playing_handicap_on_tee(
         golfers_db[0], tee_db, holes, date_played
     )
+    # Only a handicap the client actually sent is compared: the current
+    # frontend sends none (#431)
     if computed is None:
-        if not log:
+        if not log or submitted is None:
             return submitted
         logger.warning(
             f"Match (id={match_id}): '{golfers_db[0].name}' has no handicap "
             f"index, keeping the submitted playing handicap {submitted}"
         )
         return submitted
-    if computed != submitted and log:
+    if log and submitted is not None and computed != submitted:
         logger.warning(
             f"Match (id={match_id}): submitted playing handicap {submitted} for "
             f"'{golfers_db[0].name}' differs from computed {computed}; saving computed"
