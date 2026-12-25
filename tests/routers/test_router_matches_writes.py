@@ -190,6 +190,22 @@ def test_post_match_rounds(league, open_match, session, client_flight_editor):
     assert len(links) == 2
 
 
+def test_post_match_rounds_requires_golfer_ids(
+    league, open_match, session, client_admin
+):
+    # The deprecated single golfer_id was removed (#438): it's ignored, so a
+    # round without golfer_ids is malformed
+    payload = match_rounds_payload(session, league, open_match)
+    for round_input in payload["rounds"]:
+        round_input["golfer_id"] = round_input.pop("golfer_ids")[0]
+
+    response = post_rounds(client_admin, payload)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert {tuple(e["loc"][-1:]) for e in response.json()["detail"]} == {
+        ("golfer_ids",)
+    }
+
+
 def test_post_match_rounds_saves_nothing_on_missing_hole(
     league, open_match, session, client_admin
 ):
