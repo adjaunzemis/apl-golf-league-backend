@@ -9,7 +9,11 @@ from typing import ClassVar
 
 
 class AppError(Exception):
-    """Base class: an error the client caused, with a message for them."""
+    """Base class: an error with a status and a message for the client.
+
+    Mostly errors the client caused (4xx); the 5xx ones below are for outside
+    services the request depends on.
+    """
 
     status_code: ClassVar[int] = 400
 
@@ -43,3 +47,15 @@ class ConflictError(AppError):
     """The request conflicts with existing data, e.g. a duplicate name (409)."""
 
     status_code = 409
+
+
+class UpstreamServiceError(AppError):
+    """An outside service the request needs (e.g. PayPal) failed or refused (502)."""
+
+    status_code = 502
+
+
+class ServiceUnavailableError(AppError):
+    """A feature this server isn't set up for, e.g. no PayPal credentials (503)."""
+
+    status_code = 503

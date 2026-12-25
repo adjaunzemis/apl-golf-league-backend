@@ -22,6 +22,7 @@ uv sync --dev
 - `app/routers/`: API endpoints (thin: validation, auth, HTTP status codes)
 - `app/tasks/`: longer-running and service-like logic (handicap updates, scheduling, statistics)
 - `app/database/`: the repository layer, the **only** code that queries or writes the database
+- `app/integrations/`: clients for outside services (PayPal)
 - `app/models/`: SQLModel tables and API schemas
 - `migrations/`: Alembic migrations
 - `docs/`: reference documentation, including the league's [scoring and handicapping rules](docs/scoring-and-handicapping.md)
@@ -71,6 +72,23 @@ Similarly, the production environment uses GitHub Actions for deploying new APIs
 git tag vX.Y.Z
 git push --tags
 ```
+
+### PayPal
+
+The API creates and captures PayPal orders itself (#505), with a PayPal REST app's credentials. Set them in each environment's env file:
+
+| Setting | Staging and local dev | Production |
+|---|---|---|
+| `PAYPAL_ENVIRONMENT` | `sandbox` (the default) | `live` |
+| `PAYPAL_CLIENT_ID` | the sandbox app's client id | the live app's client id |
+| `PAYPAL_CLIENT_SECRET` | the sandbox app's secret | the live app's secret |
+| `PAYPAL_CURRENCY` | `USD` (the default) | `USD` |
+
+The apps are under *Apps & Credentials* in the [PayPal developer dashboard](https://developer.paypal.com/dashboard/applications), with a Sandbox/Live switch. Sandbox buyer accounts for test payments are under *Testing Tools > Sandbox Accounts*.
+
+- Without a client id and secret the API still starts, and the PayPal endpoints answer 503. The frontend gets the client id from `GET /payments/paypal/config`, so staging always uses sandbox and production live.
+- Never put live credentials in staging: payments made there would be real.
+- `tests/integrations/test_integrations_paypal.py` has one test against PayPal sandbox. It runs when `PAYPAL_SANDBOX_CLIENT_ID` and `PAYPAL_SANDBOX_CLIENT_SECRET` are set, and is skipped otherwise (as in CI).
 
 ## Migrations
 
