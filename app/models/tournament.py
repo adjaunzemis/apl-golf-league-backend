@@ -6,6 +6,8 @@ from app.models.base import APLGLBaseModel
 from app.models.course import Course
 from app.models.division import Division, DivisionCreate
 from app.models.golfer import Golfer, TeamGolferStatistics
+from app.models.handicap import HolePlayingInfo
+from app.models.hole_result import HoleResultValidationResponse
 from app.models.round import RoundInput
 from app.models.team import Team
 from app.models.team_golfer_link import TeamRole
@@ -200,3 +202,72 @@ class TournamentGolferHandicapData(APLGLBaseModel):
 class TournamentTeamHandicapData(APLGLBaseModel):
     team: str
     tournament_team_handicap: int
+
+
+class TournamentScorecardRound(APLGLBaseModel):
+    """A round to enter on a tournament team's scorecard: one golfer (or the
+    whole team, in a scramble) on one tee, with the playing handicap and each
+    hole's strokes and maximum (#436)."""
+
+    golfer_ids: list[int]
+    golfer_names: list[str]
+    division_id: int
+    course_id: int
+    track_id: int
+    tee_id: int
+    playing_handicap: int
+    holes: list[HolePlayingInfo]
+
+
+class TournamentTeamScorecard(APLGLBaseModel):
+    """A blank scorecard for a tournament team (#436): its rounds, with tees
+    from the golfers' divisions (by id) and handicaps computed as for
+    posting (#431, D4)."""
+
+    tournament_id: int
+    team_id: int
+    team_name: str
+    date_played: datetime
+    rounds: list[TournamentScorecardRound]
+
+
+class TournamentPreviewRound(APLGLBaseModel):
+    team_id: int
+    golfer_ids: list[int]
+    track_id: int
+    tee_id: int
+    playing_handicap: int
+    holes: list[HoleResultValidationResponse]
+    is_valid: bool
+
+
+class TournamentTeamHole(APLGLBaseModel):
+    """A team's score on one hole under the tournament's format. Scores are
+    None until every round on the track has one for the hole."""
+
+    number: int
+    par: int = Field(description="N x par for best-N, otherwise the hole's par")
+    gross_score: int | None = None
+    net_score: int | None = None
+
+
+class TournamentTeamRound(APLGLBaseModel):
+    """A team's round on one track: best-N, the scramble's score, or the sum
+    of its golfers' scores."""
+
+    team_id: int
+    track_id: int
+    par: int
+    holes: list[TournamentTeamHole]
+    gross_score: int | None = None
+    net_score: int | None = None
+
+
+class TournamentPreview(APLGLBaseModel):
+    """What posting the rounds would give, without saving them (#436). A
+    gross score of 0 is a hole not yet entered."""
+
+    tournament_id: int
+    rounds: list[TournamentPreviewRound]
+    team_rounds: list[TournamentTeamRound]
+    is_valid: bool
