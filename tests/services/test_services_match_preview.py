@@ -359,10 +359,16 @@ def test_post_rounds_without_submitted_playing_handicap(
     data = match_input(session, league, open_match)
     for round_input in data.rounds:
         round_input.golfer_playing_handicap = None
-
-    result = matches_service.post_rounds(session, data)
+    messages: list[str] = []
+    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
+    try:
+        result = matches_service.post_rounds(session, data)
+    finally:
+        logger.remove(handler_id)
 
     assert {r.golfer_playing_handicap for r in result.rounds} == {4}
+    # Nothing was sent, so there's nothing to compare: no mismatch logged
+    assert not any("playing handicap" in m for m in messages)
 
 
 def test_post_rounds_without_any_playing_handicap(
@@ -374,6 +380,13 @@ def test_post_rounds_without_any_playing_handicap(
     session.commit()
     data = match_input(session, league, open_match)
     data.rounds[1].golfer_playing_handicap = None
-
-    with pytest.raises(ValidationError, match="Cannot score the round for Away Golfer"):
-        matches_service.post_rounds(session, data)
+    messages: list[str] = []
+    handler_id = logger.add(lambda m: messages.append(m.record["message"]))
+    try:
+        with pytest.raises(
+            ValidationError, match="Cannot score the round for Away Golfer"
+        ):
+            matches_service.post_rounds(session, data)
+    finally:
+        logger.remove(handler_id)
+    assert not any("keeping the submitted" in m for m in messages)
