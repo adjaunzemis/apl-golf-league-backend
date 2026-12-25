@@ -191,3 +191,32 @@ def test_compute_playing_handicap(par, rating, slope, handicap_index, playing_ha
         )
         == playing_handicap
     )
+
+
+@pytest.mark.parametrize(
+    "handicap_index, allowance, playing_handicap",
+    [
+        # 10.0 x 0.7 = 7.0
+        (10.0, 0.7, 7),
+        # 12.5 x 0.7 = 8.75
+        (12.5, 0.7, 9),
+        # 5.0 x 0.7 = 3.5, half up
+        (5.0, 0.7, 4),
+        (5.0, 1.0, 5),
+        (None, 0.7, None),
+    ],
+)
+def test_compute_playing_handicap_with_allowance(
+    handicap_index, allowance, playing_handicap
+):
+    alhs = APLLegacyHandicapSystem()
+    assert (
+        alhs.compute_playing_handicap(
+            par=36,
+            rating=36.0,
+            slope=113,
+            handicap_index=handicap_index,
+            allowance=allowance,
+        )
+        == playing_handicap
+    )

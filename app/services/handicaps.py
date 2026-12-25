@@ -7,20 +7,29 @@ from fastapi_mail import FastMail, MessageSchema, MessageType
 from loguru import logger
 from sqlmodel import Session
 
+from app.database import courses as db_courses
 from app.database import golfers as db_golfers
 from app.database import handicaps as db_handicaps
 from app.database import officers as db_officers
 from app.database import rounds as db_rounds
-from app.exceptions import NotFoundError
-from app.models.golfer import GolferUpdate
-from app.models.handicap import HandicapIndexData
+from app.exceptions import NotFoundError, ValidationError
+from app.models.golfer import Golfer, GolferUpdate
+from app.models.handicap import (
+    GolferPlayingHandicap,
+    HandicapIndexData,
+    HolePlayingInfo,
+    TeePlayingHandicaps,
+)
+from app.models.hole import Hole
 from app.models.hole_result import HoleResultUpdate
 from app.models.qualifying_score import QualifyingScore, QualifyingScoreCreate
 from app.models.round import RoundUpdate
+from app.models.tee import Tee
 from app.services import rounds as rounds_service
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from app.utilities.email import get_email_config
+from app.utilities.handicap_systems import get_handicap_system_for_year
 
 
 def get_handicap_index_data(
@@ -430,3 +439,116 @@ def get_latest_handicap_index(session: Session, golfer_id: int) -> float | None:
     if len(history) == 0:
         raise NotFoundError("No handicap history found for golfer")
     return history[-1].handicap_index
+
+
+# --- Playing handicaps ---------------------------------------------------------------
+
+# Most golfers one playing-handicap request covers (a foursome, or a team)
+MAX_PLAYING_HANDICAP_GOLFERS = 8
+
+
+def handicap_index_for_round(golfer: Golfer, date_played: datetime) -> float | None:
+    """The handicap index a golfer plays a round with (#431, D3).
+
+    For now the golfer's stored index, which is what the frontend has always
+    used. D3 calls for the weekly snapshot for the week played: it replaces
+    this when the weekly handicap update is reworked.
+    """
+    return golfer.handicap_index
+
+
+def playing_handicap_on_tee(
+    golfer: Golfer,
+    tee: Tee,
+    holes: list[Hole],
+    date_played: datetime,
+    allowance: float = 1.0,
+) -> int | None:
+    """The golfer's playing handicap on the tee (#431, D2), or None without a
+    handicap index. Par is the total of the tee's holes."""
+    return get_handicap_system_for_year(date_played.year).compute_playing_handicap(
+        par=sum(hole.par for hole in holes),
+        rating=tee.rating,
+        slope=tee.slope,
+        handicap_index=handicap_index_for_round(golfer, date_played),
+        allowance=allowance,
+    )
+
+
+def get_playing_handicaps(
+    session: Session,
+    tee_id: int,
+    golfer_ids: list[int],
+    date_played: datetime,
+    allowance: float = 1.0,
+) -> TeePlayingHandicaps:
+    """Playing handicaps, handicap strokes and maximum strokes for each hole,
+    for golfers on a tee: what a blank scorecard needs.
+
+    Raises NotFoundError for a missing tee or golfer, and ValidationError for
+    no golfers or too many.
+    """
+    if not golfer_ids or len(golfer_ids) > MAX_PLAYING_HANDICAP_GOLFERS:
+        raise ValidationError(
+            f"Give 1 to {MAX_PLAYING_HANDICAP_GOLFERS} golfers, not {len(golfer_ids)}"
+        )
+    tee_db = db_courses.get_tee(session, tee_id)
+    if tee_db is None:
+        raise NotFoundError(f"Tee (id={tee_id}) not found")
+    holes = sorted(
+        db_courses.get_holes_by_tee_id(session, tee_id), key=lambda h: h.number
+    )
+
+    golfers_db = []
+    for golfer_id in golfer_ids:
+        golfer_db = db_golfers.get_by_id(session, golfer_id)
+        if golfer_db is None:
+            raise NotFoundError(f"Golfer (id={golfer_id}) not found")
+        golfers_db.append(golfer_db)
+
+    handicap_system = get_handicap_system_for_year(date_played.year)
+    golfers = []
+    for golfer_db in golfers_db:
+        playing_handicap = playing_handicap_on_tee(
+            golfer_db, tee_db, holes, date_played, allowance=allowance
+        )
+        hole_info = []
+        for hole in holes:
+            strokes = (
+                handicap_system.compute_hole_handicap_strokes(
+                    hole.stroke_index, playing_handicap
+                )
+                if playing_handicap is not None
+                else 0
+            )
+            hole_info.append(
+                HolePlayingInfo(
+                    hole_id=hole.id,
+                    number=hole.number,
+                    par=hole.par,
+                    stroke_index=hole.stroke_index,
+                    handicap_strokes=strokes,
+                    max_strokes=handicap_system.compute_hole_maximum_strokes(
+                        hole.par, strokes
+                    ),
+                )
+            )
+        golfers.append(
+            GolferPlayingHandicap(
+                golfer_id=golfer_db.id,
+                golfer_name=golfer_db.name,
+                handicap_index=handicap_index_for_round(golfer_db, date_played),
+                playing_handicap=playing_handicap,
+                holes=hole_info,
+            )
+        )
+    return TeePlayingHandicaps(
+        tee_id=tee_db.id,
+        tee_name=tee_db.name,
+        par=sum(hole.par for hole in holes),
+        rating=tee_db.rating,
+        slope=tee_db.slope,
+        date_played=date_played,
+        allowance=allowance,
+        golfers=golfers,
+    )
