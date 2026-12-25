@@ -143,3 +143,22 @@ def test_delete_automatic_highlight_conflicts(highlights, client_admin: TestClie
 def test_delete_highlight_needs_rights(highlights, client_non_admin: TestClient):
     response = client_non_admin.delete(f"/highlights/{highlights['kudos'].id}")
     assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_regenerate_highlights(league: League, seasons, client_admin: TestClient):
+    response = client_admin.post("/highlights/regenerate", params={"year": 2024})
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["created"] == 3
+
+
+def test_regenerate_highlights_is_for_admins(
+    league: League, seasons, client_as, client_admin: TestClient
+):
+    editor = client_as(User(username="editor", edit_flights=True, disabled=False))
+    response = editor.post("/highlights/regenerate", params={"year": 2024})
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_regenerate_unknown_season(seasons, client_admin: TestClient):
+    response = client_admin.post("/highlights/regenerate", params={"year": 1999})
+    assert response.status_code == status.HTTP_404_NOT_FOUND

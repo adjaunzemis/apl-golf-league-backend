@@ -52,6 +52,7 @@ from app.models.tournament import (
 )
 from app.services import divisions as divisions_service
 from app.services import handicaps as handicaps_service
+from app.services import highlights as highlights_service
 from app.services import rounds as rounds_service
 from app.services import scoring as scoring_service
 from app.utilities import tournament_scoring
@@ -350,6 +351,8 @@ def post_rounds(
                 ),
             )
 
+    if round_ids:
+        highlights_service.refresh_tournament_highlights(session, tournament_db.id)
     session.commit()
     # TODO: clean up implementation of response
     return db_rounds.get_round_summaries(session=session, round_ids=round_ids)

@@ -1,7 +1,9 @@
-"""Officers' own highlights, and hiding automatic ones (#479)."""
+"""Highlights (#479): officers' own, hiding automatic ones, and keeping the
+automatic ones up to date as scores are posted and corrected."""
 
 from datetime import datetime, timezone
 
+from loguru import logger
 from sqlmodel import Session
 
 from app.database import highlights as db_highlights
@@ -11,11 +13,15 @@ from app.models.highlight import (
     HighlightCreate,
     HighlightKind,
     HighlightRead,
+    HighlightRefresh,
+    HighlightRegenerateReport,
     HighlightScope,
     HighlightSource,
     HighlightUpdate,
+    PlannedHighlight,
 )
 from app.models.user import User
+from app.services import highlight_rules
 from app.utilities.dates import LEAGUE_TIMEZONE
 
 
@@ -132,3 +138,121 @@ def delete_highlight(session: Session, highlight_id: int) -> None:
         )
     db_highlights.delete_highlight(session, highlight)
     session.commit()
+
+
+# Automatic highlights: recalculated whenever a scope's scores change (#479)
+
+
+def _sync(
+    session: Session, planned: list[PlannedHighlight], existing: list[Highlight]
+) -> HighlightRefresh:
+    """Adds, updates and deletes a scope's automatic highlights to match the
+    rules, by dedupe key. An admin's `hidden` stays as it is."""
+    now = datetime.now(timezone.utc)
+    by_key = {h.dedupe_key: h for h in existing}
+    result = HighlightRefresh()
+    for plan in planned:
+        values = plan.model_dump(exclude={"dedupe_key"})
+        current = by_key.pop(plan.dedupe_key, None)
+        if current is None:
+            db_highlights.add_highlight(
+                session,
+                Highlight(
+                    **values,
+                    source=HighlightSource.AUTO,
+                    dedupe_key=plan.dedupe_key,
+                    created_at=now,
+                    updated_at=now,
+                ),
+            )
+            result.created += 1
+        elif any(getattr(current, key) != value for key, value in values.items()):
+            for key, value in values.items():
+                setattr(current, key, value)
+            current.updated_at = now
+            db_highlights.add_highlight(session, current)
+            result.updated += 1
+    for gone in by_key.values():
+        db_highlights.delete_highlight(session, gone)
+        result.deleted += 1
+    return result
+
+
+def _season_for(session: Session, year: int | None, scope: str) -> bool:
+    if year is None:
+        return False
+    if not db_highlights.season_exists(session, year):
+        logger.warning(f"No season {year} for {scope}: its highlights are skipped")
+        return False
+    return True
+
+
+def refresh_flight_highlights(session: Session, flight_id: int) -> HighlightRefresh:
+    """Recalculates a flight's automatic highlights. Part of the caller's unit
+    of work: it flushes, and the caller commits."""
+    year = db_highlights.get_flight_year(session, flight_id)
+    if not _season_for(session, year, f"flight (id={flight_id})"):
+        return HighlightRefresh()
+    planned = highlight_rules.flight_highlights(
+        db_highlights.get_flight_round_facts(session, flight_id),
+        db_highlights.get_flight_match_facts(session, flight_id),
+        year=year,
+        flight_id=flight_id,
+    )
+    existing = db_highlights.get_auto_highlights(session, flight_id=flight_id)
+    return _sync(session, planned, existing)
+
+
+def refresh_tournament_highlights(
+    session: Session, tournament_id: int
+) -> HighlightRefresh:
+    """Recalculates a tournament's automatic highlights; the caller commits."""
+    year = db_highlights.get_tournament_year(session, tournament_id)
+    if not _season_for(session, year, f"tournament (id={tournament_id})"):
+        return HighlightRefresh()
+    planned = highlight_rules.tournament_highlights(
+        db_highlights.get_tournament_round_facts(session, tournament_id),
+        year=year,
+        tournament_id=tournament_id,
+    )
+    existing = db_highlights.get_auto_highlights(session, tournament_id=tournament_id)
+    return _sync(session, planned, existing)
+
+
+def round_scopes(session: Session, round_id: int) -> tuple[list[int], list[int]]:
+    """The flights and tournaments whose highlights a round's scores feed."""
+    return db_highlights.get_round_scopes(session, round_id)
+
+
+def refresh_scopes(
+    session: Session, flight_ids: list[int], tournament_ids: list[int]
+) -> HighlightRefresh:
+    """Recalculates the given flights' and tournaments'; the caller commits."""
+    result = HighlightRefresh()
+    for flight_id in flight_ids:
+        result = result.add(refresh_flight_highlights(session, flight_id))
+    for tournament_id in tournament_ids:
+        result = result.add(refresh_tournament_highlights(session, tournament_id))
+    return result
+
+
+def refresh_for_round(session: Session, round_id: int) -> HighlightRefresh:
+    """After a round's scores change: recalculates its flight and tournament."""
+    return refresh_scopes(session, *round_scopes(session, round_id))
+
+
+def regenerate_season(session: Session, year: int) -> HighlightRegenerateReport:
+    """Recalculates every flight's and tournament's automatic highlights in a
+    season, e.g. for seasons played before highlights were stored."""
+    if not db_highlights.season_exists(session, year):
+        raise NotFoundError(f"Season (year={year}) not found")
+    flight_ids = db_highlights.get_flight_ids(session, year)
+    tournament_ids = db_highlights.get_tournament_ids(session, year)
+    result = refresh_scopes(session, flight_ids, tournament_ids)
+    session.commit()
+    return HighlightRegenerateReport(
+        **result.model_dump(),
+        year=year,
+        flights=len(flight_ids),
+        tournaments=len(tournament_ids),
+    )

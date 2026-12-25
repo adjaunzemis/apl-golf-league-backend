@@ -44,6 +44,7 @@ from app.models.team import Team
 from app.models.team_golfer_link import TeamRole
 from app.models.tee import Tee
 from app.services import handicaps as handicaps_service
+from app.services import highlights as highlights_service
 from app.services import rounds as rounds_service
 from app.services import scoring as scoring_service
 from app.utilities.handicap_systems import get_handicap_system_for_year
@@ -114,6 +115,8 @@ def update_match(session: Session, match_id: int, match: MatchUpdate) -> Match:
     match_db = db_matches.update_match(session, match_id, match)
     if match_db is None:
         raise NotFoundError("Match not found")
+    # Points set by hand (a forfeit) can finish a week or change a streak
+    highlights_service.refresh_flight_highlights(session, match_db.flight_id)
     session.commit()
     session.refresh(match_db)
     return match_db
@@ -121,8 +124,12 @@ def update_match(session: Session, match_id: int, match: MatchUpdate) -> Match:
 
 def delete_match(session: Session, match_id: int) -> None:
     """Raises NotFoundError if the match doesn't exist."""
-    if db_matches.delete_match(session, match_id) is None:
+    match_db = db_matches.get_match(session, match_id)
+    if match_db is None:
         raise NotFoundError("Match not found")
+    flight_id = match_db.flight_id
+    db_matches.delete_match(session, match_id)
+    highlights_service.refresh_flight_highlights(session, flight_id)
     session.commit()
     # TODO: Delete related resources (match-round-links)
 
@@ -376,7 +383,8 @@ def post_rounds(
             MatchUpdate(home_score=points[0], away_score=points[1]),
         )
 
-    # Commit all rounds and the match score together
+    highlights_service.refresh_flight_highlights(session, match_db.flight_id)
+    # Commit all rounds, the match score and its highlights together
     session.commit()
     return get_match_data(session, match_input.match_id)
 

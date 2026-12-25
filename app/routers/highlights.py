@@ -8,7 +8,12 @@ from app.dependencies import (
     get_optional_current_user,
     get_sql_db_session,
 )
-from app.models.highlight import HighlightCreate, HighlightRead, HighlightUpdate
+from app.models.highlight import (
+    HighlightCreate,
+    HighlightRead,
+    HighlightRegenerateReport,
+    HighlightUpdate,
+)
 from app.models.user import User
 from app.services import highlights as highlights_service
 
@@ -99,3 +104,20 @@ def delete_highlight(
     if not highlights_service.can_edit(current_user, highlight):
         raise _forbidden("delete")
     highlights_service.delete_highlight(session, highlight_id)
+
+
+@router.post("/regenerate", response_model=HighlightRegenerateReport)
+def regenerate_highlights(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    current_user: User = Depends(get_current_active_user),
+    year: int = Query(..., description="Season to recalculate"),
+):
+    """Recalculates a season's automatic highlights, e.g. for seasons played
+    before highlights were stored. Officers' own highlights are kept."""
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient privileges to recalculate highlights",
+        )
+    return highlights_service.regenerate_season(session, year)

@@ -19,6 +19,7 @@ from app.models.round import (
     RoundType,
     RoundUpdate,
 )
+from app.services import highlights as highlights_service
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.apl_legacy_handicap_system import APLLegacyHandicapSystem
 from app.utilities.handicap_systems import get_handicap_system_for_year
@@ -116,6 +117,7 @@ def update_round(session: Session, round_id: int, round: RoundUpdate) -> Round:
     round_db = db_rounds.update_round(session, round_id, round)
     if round_db is None:
         raise NotFoundError("Round not found")
+    highlights_service.refresh_for_round(session, round_id)
     session.commit()
     session.refresh(round_db)
     return round_db
@@ -123,13 +125,16 @@ def update_round(session: Session, round_id: int, round: RoundUpdate) -> Round:
 
 def delete_round(session: Session, round_id: int) -> None:
     """Raises NotFoundError if the round doesn't exist."""
+    scopes = highlights_service.round_scopes(session, round_id)
     if db_rounds.delete_round(session, round_id) is None:
         raise NotFoundError("Round not found")
+    highlights_service.refresh_scopes(session, *scopes)
     session.commit()
 
 
 def create_hole_result(session: Session, hole_result: HoleResultCreate) -> HoleResult:
     hole_result_db = db_rounds.create_hole_result(session, hole_result)
+    highlights_service.refresh_for_round(session, hole_result_db.round_id)
     session.commit()
     session.refresh(hole_result_db)
     return hole_result_db
@@ -142,6 +147,7 @@ def update_hole_result(
     hole_result_db = db_rounds.update_hole_result(session, hole_result_id, hole_result)
     if hole_result_db is None:
         raise NotFoundError("Hole result not found")
+    highlights_service.refresh_for_round(session, hole_result_db.round_id)
     session.commit()
     session.refresh(hole_result_db)
     return hole_result_db
@@ -149,8 +155,12 @@ def update_hole_result(
 
 def delete_hole_result(session: Session, hole_result_id: int) -> None:
     """Raises NotFoundError if the hole result doesn't exist."""
-    if db_rounds.delete_hole_result(session, hole_result_id) is None:
+    hole_result_db = db_rounds.get_hole_result(session, hole_result_id)
+    if hole_result_db is None:
         raise NotFoundError("Hole result not found")
+    round_id = hole_result_db.round_id
+    db_rounds.delete_hole_result(session, hole_result_id)
+    highlights_service.refresh_for_round(session, round_id)
     session.commit()
 
 
@@ -176,6 +186,7 @@ def replace_round_golfer(session: Session, round_id: int, golfer_id: int) -> Rou
         raise ConflictError("Golfer already assigned to this round")
 
     db_rounds.replace_round_golfer(session, link, golfer_id)
+    highlights_service.refresh_for_round(session, round_id)
     session.commit()
     session.refresh(round_db)
     return round_db
@@ -214,6 +225,7 @@ def update_playing_handicap(
         )
 
     db_rounds.set_round_golfer_playing_handicap(session, link, playing_handicap)
+    highlights_service.refresh_for_round(session, round_id)
     session.commit()
     session.refresh(round_db)
     return round_db

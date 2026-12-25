@@ -537,3 +537,31 @@ def test_post_rounds_uses_playing_handicap_override(league: League, session: Ses
     (summary,) = tournaments_service.post_rounds(session, data)
 
     assert posted_playing_handicaps(session, summary.round_id) == {3}
+
+
+def test_post_rounds_adds_highlights(league: League, seasons, session: Session):
+    """An eagle on the par 5 (hole 3) is highlighted for the tournament (#479)."""
+    from app.models.highlight import Highlight, HighlightKind
+
+    holes = sorted(
+        session.exec(select(Hole).where(Hole.tee_id == league.mens_tee_id)).all(),
+        key=lambda h: h.number,
+    )
+    scores = {1: 4, 2: 3, 3: 3}
+    tournaments_service.post_rounds(
+        session,
+        rounds_input(
+            session,
+            league,
+            holes=[
+                HoleResultInput(hole_id=h.id, gross_score=scores[h.number])
+                for h in holes
+            ],
+        ),
+    )
+    session.rollback()
+    (eagle,) = session.exec(
+        select(Highlight).where(Highlight.tournament_id == league.tournament_id)
+    ).all()
+    assert eagle.kind == HighlightKind.EAGLE
+    assert eagle.team_id == league.tournament_team_id
