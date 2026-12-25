@@ -10,7 +10,6 @@ from app.database import golfers as db_golfers
 from app.database import rounds as db_rounds
 from app.database import teams as db_teams
 from app.database import tournaments as db_tournaments
-from app.database.handicaps import get_handicap_system_for_year
 from app.exceptions import (
     ConflictError,
     NotFoundError,
@@ -33,6 +32,7 @@ from app.services import rounds as rounds_service
 from app.services.handicaps import get_handicap_index_data
 from app.utilities.apl_handicap_system import APLHandicapSystem
 from app.utilities.golfer_statistics import add_round
+from app.utilities.handicap_systems import get_handicap_system_for_year
 
 
 def get_tournament_data(session: Session, tournament_id: int) -> TournamentData:
