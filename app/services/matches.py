@@ -14,7 +14,15 @@ from app.database import teams as db_teams
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.golfer import Golfer
 from app.models.hole_result import HoleResult, HoleResultValidationRequest
-from app.models.match import Match, MatchCreate, MatchData, MatchInput, MatchUpdate
+from app.models.match import (
+    Match,
+    MatchCreate,
+    MatchData,
+    MatchDataWithCount,
+    MatchHoleWinner,
+    MatchInput,
+    MatchUpdate,
+)
 from app.models.round import (
     Round,
     RoundInput,
@@ -31,11 +39,50 @@ from app.utilities.handicap_systems import get_handicap_system_for_year
 
 
 def get_match_data(session: Session, match_id: int) -> MatchData:
-    """Raises NotFoundError if the match doesn't exist."""
+    """The match with its rounds and results. Raises NotFoundError if the match
+    doesn't exist."""
     matches = db_matches.get_matches_by_ids(session=session, match_ids=(match_id,))
     if len(matches) != 1:
         raise NotFoundError("Match not found")
-    return matches[0]
+    return with_results(matches[0])
+
+
+def get_matches(
+    session: Session, team_id: int | None, offset: int, limit: int
+) -> MatchDataWithCount:
+    """A page of matches, optionally for one team, with rounds and results."""
+    match_ids = db_matches.get_match_ids(
+        session, team_id=team_id, offset=offset, limit=limit
+    )
+    return MatchDataWithCount(
+        num_matches=len(match_ids),
+        matches=[
+            with_results(match)
+            for match in db_matches.get_matches_by_ids(session, match_ids=match_ids)
+        ],
+    )
+
+
+def with_results(match: MatchData) -> MatchData:
+    """The match with its hole results (from the stored rounds) and its winner,
+    the team with more points (#435). Ties are allowed."""
+    scored = scoring_service.score_stored_match(match)
+    winner = None
+    winner_team_id = None
+    if match.home_score is not None and match.away_score is not None:
+        if match.home_score > match.away_score:
+            winner, winner_team_id = MatchHoleWinner.HOME, match.home_team_id
+        elif match.away_score > match.home_score:
+            winner, winner_team_id = MatchHoleWinner.AWAY, match.away_team_id
+        else:
+            winner = MatchHoleWinner.TIE
+    return match.model_copy(
+        update={
+            "hole_results": [] if scored is None else scored[0],
+            "winner": winner,
+            "winner_team_id": winner_team_id,
+        }
+    )
 
 
 def create_match(session: Session, match: MatchCreate) -> Match:

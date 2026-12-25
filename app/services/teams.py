@@ -28,6 +28,7 @@ from app.models.payment import (
 from app.models.team import Team, TeamGolferSignupData, TeamSignupData
 from app.models.team_golfer_link import TeamRole
 from app.models.user import User
+from app.services import matches as matches_service
 from app.utilities.golfer_statistics import compute_golfer_statistics_for_matches
 
 
@@ -46,9 +47,12 @@ def get_flight_team(session: Session, team_id: int) -> FlightTeamWithMatchData:
         raise ValidationError(f"Team '{team_db.name}' is not on a flight")
 
     flight_db = db_flights.get_by_id(session, flight_id)
-    team_matches = db_matches.get_matches_for_teams(
-        session=session, team_ids=(team_id,)
-    )
+    team_matches = [
+        matches_service.with_results(match)
+        for match in db_matches.get_matches_for_teams(
+            session=session, team_ids=(team_id,)
+        )
+    ]
     team_golfers = db_flights.get_flight_team_golfers_for_teams(
         session=session, team_ids=(team_id,)
     )

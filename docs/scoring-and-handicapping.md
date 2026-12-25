@@ -17,7 +17,7 @@ Sources:
 | Adjusted gross score | `utilities` handicap systems | `qualifying-round-entry` (`par + 5`) |
 | Maximum strokes per hole | `services/scoring.validate_round` | `shared/scorecard/hole-score.ts`; tournaments use 1–15 |
 | Match points | `services/scoring.compute_match_results`, computed when match rounds are posted | `flight-match-create` `computeTeam*Score` |
-| Hole and match winners for display | Not yet (#435) | `match-scorecard-score-line` |
+| Hole and match winners for display | `services/matches.with_results` (`MatchData.hole_results`, `winner`, `winner_team_id`) | `match-scorecard-score-line` |
 | Tournament team scores | `database/tournaments.py` (standings totals) | `tournament-scorecard-create`, `tournament-scorecard` |
 | Tournament handicaps | `services/tournaments.compile_tournament_handicaps` (admin report only) | `tournament-scorecard-create` (no allowance) |
 | Score differential | `utilities` handicap systems | `qualifying-round-entry` |
@@ -86,7 +86,7 @@ A flight match is two golfers a side over 9 holes (`services/scoring.validate_ma
 
 **Total net (D1)** adds up the team net on each hole, which is the team gross minus the team strokes. It does **not** add up each golfer's own net score. The two usually agree, but they differ when a nine's stroke indexes aren't all odd or all even, or when a doubled handicap is larger than 18.
 
-**Match winner:** the team with more points. Equal points is a tie, and ties are allowed. The match scorecard currently picks the team with the lower sum of individual net scores, which the golden fixtures show agrees in practice; #435 moves it to the backend.
+**Match winner:** the team with more points. Equal points is a tie, and ties are allowed. Match responses (`MatchData`) carry the hole results, the winner and the winner's team id (#435). The frontend's scorecard still computes its own (the team with the lower sum of individual net scores), which the golden fixtures show agrees in practice, until adjaunzemis/apl-golf-league-frontend#360.
 
 Flight standings add up the stored match points (`home_score`, `away_score`).
 
