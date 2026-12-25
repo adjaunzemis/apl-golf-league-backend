@@ -17,6 +17,9 @@ birdie removes it) instead of adding another.
   opponent (an upset), or else won by CLOSE_WIN_MARGIN points or fewer (a close
   win). Only matches with rounds posted count: a forfeit is neither, and a tie
   has no winner. A close upset is an upset.
+- Every highlight from a playoff flight's last two weeks names its round in
+  `details["round"]`: "Final" for the last week, "Semifinals" for the one
+  before. Earlier rounds keep their week number.
 """
 
 from collections import defaultdict
@@ -232,24 +235,39 @@ def playoff_highlights(
     return planned
 
 
+def playoff_round(week: int | None, weeks: int) -> str | None:
+    """The round a playoff week is, counted back from the last: only the final
+    and the semifinals have names."""
+    if week is None:
+        return None
+    if week == weeks:
+        return "Final"
+    if week == weeks - 1:
+        return "Semifinals"
+    return None
+
+
 def flight_highlights(
     rounds: list[RoundFacts],
     matches: list[MatchFacts],
     *,
     year: int,
     flight_id: int,
-    is_playoff: bool = False,
+    playoff_weeks: int | None = None,
 ) -> list[PlannedHighlight]:
-    return [
+    """`playoff_weeks` is a playoff flight's length; None for other flights."""
+    planned = [
         *hole_highlights(rounds, year=year, flight_id=flight_id),
         *low_round_highlights(rounds, matches, year=year, flight_id=flight_id),
         *streak_highlights(matches, year=year, flight_id=flight_id),
-        *(
-            playoff_highlights(matches, year=year, flight_id=flight_id)
-            if is_playoff
-            else []
-        ),
     ]
+    if playoff_weeks is None:
+        return planned
+    planned.extend(playoff_highlights(matches, year=year, flight_id=flight_id))
+    for plan in planned:
+        if name := playoff_round(plan.week, playoff_weeks):
+            plan.details = {**plan.details, "round": name}
+    return planned
 
 
 def tournament_highlights(

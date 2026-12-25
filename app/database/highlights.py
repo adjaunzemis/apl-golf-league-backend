@@ -130,9 +130,10 @@ def get_flight_year(session: Session, flight_id: int) -> int | None:
     return flight.year if flight else None
 
 
-def is_playoff_flight(session: Session, flight_id: int) -> bool:
+def get_playoff_weeks(session: Session, flight_id: int) -> int | None:
+    """A playoff flight's number of weeks; None for any other flight."""
     flight = session.get(Flight, flight_id)
-    return bool(flight and flight.is_playoff)
+    return flight.weeks if flight and flight.is_playoff else None
 
 
 def get_tournament_year(session: Session, tournament_id: int) -> int | None:
