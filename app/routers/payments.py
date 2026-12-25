@@ -22,6 +22,7 @@ from app.models.payment import (
     TournamentEntryFeePaypalTransaction,
     TournamentEntryFeeType,
 )
+from app.models.payment_order import PaymentOrderCreate, PaymentOrderRead
 from app.models.paypal import PayPalConfig
 from app.models.user import User
 from app.services import payments as payments_service
@@ -74,6 +75,24 @@ def read_paypal_config(
         environment=paypal.environment,
         currency=paypal.currency,
     )
+
+
+@router.post(
+    "/paypal/orders",
+    response_model=PaymentOrderRead,
+    status_code=HTTPStatus.CREATED,
+)
+def create_paypal_order(
+    *,
+    session: Session = Depends(get_sql_db_session),
+    paypal: PayPalClient = Depends(get_paypal_client),
+    order: PaymentOrderCreate = Body(...),
+) -> PaymentOrderRead:
+    """Creates a PayPal order for league dues or tournament entry fees, with the
+    amounts from the database. Call it from the PayPal buttons' `createOrder`
+    and return `order_id`. No login: anyone may pay for a golfer (Q6 in #505).
+    """
+    return payments_service.create_paypal_order(session, paypal, order)
 
 
 @router.get("/dues/amounts", response_model=list[LeagueDuesRead])

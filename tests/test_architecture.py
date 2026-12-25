@@ -277,6 +277,7 @@ CREATE_ENDPOINTS = {
     "/handicaps/qualifying-score/round",
     "/matches/",
     "/officers/",
+    "/payments/paypal/orders",
     "/rounds/",
     "/rounds/hole_results/",
     "/seasons/",

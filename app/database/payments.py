@@ -29,6 +29,31 @@ def get_league_dues_amount(session: Session, year: int, type: LeagueDuesType) ->
     ).one()
 
 
+def find_league_dues_amount(
+    session: Session, year: int, type: LeagueDuesType
+) -> float | None:
+    """The dues amount for the given year and type, or None if none is set."""
+    return session.exec(
+        select(LeagueDues.amount)
+        .where(LeagueDues.year == year)
+        .where(LeagueDues.type == type)
+    ).one_or_none()
+
+
+def get_league_dues_payments_for_golfer(
+    session: Session, golfer_id: int, year: int
+) -> list[LeagueDuesPayment]:
+    """All of a golfer's dues payments for a year, of any type."""
+    return list(
+        session.exec(
+            select(LeagueDuesPayment)
+            .where(LeagueDuesPayment.golfer_id == golfer_id)
+            .where(LeagueDuesPayment.year == year)
+            .order_by(LeagueDuesPayment.id)
+        ).all()
+    )
+
+
 def get_league_dues_payments_with_golfers(
     session: Session, year: int
 ) -> list[tuple[LeagueDuesPayment, Golfer]]:
